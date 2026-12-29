@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>MECH LAB — 3D Mechanical Workshop</title><meta name="description" content="Build machines in a 3D mechanical sandbox with rigid-body physics, meshing gears, motor torque, snapping, and project save/load.">
+<style>
+:root{color-scheme:dark;--bg:#0c1218;--panel:#17222c;--panel2:#202e39;--line:#344754;--text:#eaf2f5;--muted:#91a5b1;--cyan:#42d9e6;--orange:#ffb35d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,Segoe UI,sans-serif;overflow:hidden}
+.app{height:100dvh;display:grid;grid-template-rows:58px 1fr}
+header{display:flex;align-items:center;gap:14px;padding:0 15px;background:#141e27;border-bottom:1px solid var(--line);z-index:3}
+.logo{font-size:16px;font-weight:950;letter-spacing:2px}.logo span{color:var(--cyan)}.sub{font-size:10px;color:var(--muted);letter-spacing:1.5px}
+.actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.actions button{padding:8px 9px}.actions button:disabled{opacity:.35;cursor:not-allowed}button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:8px;padding:9px 12px;font-size:11px;font-weight:800;cursor:pointer}button:hover{border-color:var(--cyan)}button.active{background:#16434a;border-color:var(--cyan);color:#c5fbff}button.primary{background:var(--cyan);color:#062126;border-color:var(--cyan)}
+.layout{min-height:0;display:grid;grid-template-columns:220px 1fr 215px}
+aside{background:var(--panel);padding:12px;overflow:auto;border-right:1px solid var(--line)}aside.right{border:0;border-left:1px solid var(--line)}
+.section{font-size:10px;color:var(--muted);font-weight:900;letter-spacing:1.5px;margin:7px 0 10px}
+#parts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.part{border:1px solid var(--line);background:#202c36;border-radius:9px;padding:7px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:grab;touch-action:pan-y;user-select:none}.part:hover{border-color:var(--cyan);background:#263d46}.part svg{width:52px;height:43px}.part b{font-size:10px}.part small{font-size:9px;color:var(--muted)}
+.stage{position:relative;min-width:0;min-height:0;background:#0b1117;overflow:hidden}#view{width:100%;height:100%;display:block;touch-action:none;outline:none}
+.hud{position:absolute;top:12px;left:12px;display:flex;gap:7px;pointer-events:none}.chip{background:#17232ddd;border:1px solid #40515e;border-radius:7px;padding:7px 9px;font-size:10px;color:#c0d0d8}
+.help{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#17232ddd;border:1px solid #40515e;border-radius:8px;padding:8px 12px;color:#a9bbc4;font-size:10px;white-space:nowrap;pointer-events:none}
+.stat{background:#202c36;border:1px solid var(--line);border-radius:9px;padding:10px;margin-bottom:8px}.stat label{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}.stat strong{font-size:18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:11px 0;font-size:11px;color:#c4d1d8}
+.switch{width:36px;height:20px;border-radius:20px;background:#34434e;position:relative;cursor:pointer}.switch:after{content:"";position:absolute;width:14px;height:14px;top:3px;left:3px;background:#b7c7ce;border-radius:50%;transition:.15s}.switch.on{background:#14747b}.switch.on:after{left:19px;background:white}
+input[type=range]{width:100%;accent-color:var(--cyan)}.tip,.empty{font-size:10px;color:var(--muted);line-height:1.55;margin-top:12px}.toolrow{display:flex;gap:6px;margin:8px 0}.toolrow button{flex:1}.inspector-input{width:100%;accent-color:var(--cyan);margin:5px 0 10px}.mini{font-size:9px;color:var(--muted)}.toast{position:absolute;top:54px;left:50%;transform:translateX(-50%);background:#12363b;border:1px solid #42d9e6;color:#d5fbff;padding:9px 14px;border-radius:9px;font-size:11px;z-index:5;opacity:0;transition:opacity .2s;pointer-events:none}.toast.show{opacity:1}
+#selection svg{width:42px;height:36px;vertical-align:middle;margin-right:6px}
+@media(max-width:850px){.layout{grid-template-columns:150px 1fr}.right{display:none}.part svg{width:42px;height:35px}.actions button{padding:7px 8px}}
+@media(max-width:560px){.app{grid-template-rows:52px 1fr}.logo{font-size:13px}.sub{display:none}.actions{gap:3px;max-width:76vw}.actions button{padding:7px 6px;font-size:8px}.layout{grid-template-columns:108px 1fr}aside{padding:6px}#parts{gap:5px}.part{padding:5px 2px}.part b{font-size:9px}.part small{font-size:8px}.part svg{width:34px;height:30px}.section{font-size:9px}.help{font-size:9px;bottom:7px}.hud{top:7px;left:7px}.chip{font-size:9px;padding:5px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body><div class="app">
+<header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
+<div class="actions">
+<button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
+<button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="saveBtn" title="Save in this browser">SAVE</button><button id="loadBtn" title="Load a project file">LOAD</button>
+<button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
+</div><input id="projectFile" type="file" accept=".json,application/json" hidden></header>
+<div class="layout">
+<aside><div class="section">PARTS LIBRARY</div><div id="parts"></div><div class="tip">Drag a component into the 3D workshop, or tap it to add it. Select a part to move, rotate or remove it.</div></aside>
+<main class="stage" id="stage"><canvas id="view"></canvas><div class="hud"><div class="chip" id="modeChip">● BUILD MODE</div><div class="chip" id="countChip">0 PARTS</div></div><div class="help" id="help">Drag parts • Drag empty space to orbit • Scroll/pinch to zoom</div><div class="toast" id="toast"></div></main>
+<aside class="right"><div class="section">WORKBENCH</div><div class="stat"><label>MECHANISM PARTS</label><strong id="partCount">0</strong></div><div class="stat"><label>SIMULATION</label><strong id="simState">STOPPED</strong></div>
+<div class="section" style="margin-top:18px">SNAPPING</div><div class="row"><span>Snap to grid</span><div class="switch on" id="gridSwitch"></div></div><div class="row"><span>Snap to parts</span><div class="switch on" id="pieceSwitch"></div></div><div class="row"><span>Grid spacing</span><b id="gridLabel">1.0</b></div><input id="gridSize" type="range" min="0.5" max="2" step="0.25" value="1">
+<div class="section" style="margin-top:20px">SELECTED PART</div><div id="selection" class="empty">Select a component in the 3D scene.</div>
+<div class="tip">Orbit: drag empty space. Zoom: scroll or pinch. Move: drag a selected component. Use the rotation button to turn it around its vertical axis.</div></aside>
+</div></div>
+<script type="module">
+import * as THREE from 'three';
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm';
+const defs=[['gear','Gear','Toothed wheel','⚙'],['lever','Lever','Pivoting arm','↗'],['piston','Piston','Linear actuator','⇅'],['hinge','Hinge','Rotating joint','◒'],['belt','Belt','Pulley connection','∞'],['chain','Chain','Linked drive','⛓'],['spring','Spring','Elastic element','〰'],['wheel','Wheel','Rolling wheel','◉'],['shaft','Shaft','Rotating axle','━'],['slider','Slider','Linear guide','↔'],['crank','Crank','Rotary linkage','⤾'],['platform','Platform','Support frame','▰'],['pulley','Pulley','Belt wheel','◉'],['bearing','Bearing','Shaft support','⊙'],['motor','Motor','Powered drive','⚡'],['rack','Rack','Linear gear','▤']];
+const palette={gear:0xe9ae48,lever:0x54c7dc,piston:0xa8bbc8,hinge:0xb18be8,belt:0xe18a59,chain:0xb7c8d0,spring:0x78dba0,wheel:0xe5a85a,shaft:0x89a7b9,slider:0x69c5bb,crank:0xe58d9d,platform:0x637b8c,pulley:0xd4a45e,bearing:0x94a8b7,motor:0x54c9b8,rack:0x8c9bdd};
+const icon=(t)=>{let c='#'+palette[t].toString(16).padStart(6,'0');let s={gear:`<circle cx="32" cy="22" r="13" fill="none" stroke="${c}" stroke-width="5" stroke-dasharray="5 2"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,lever:`<path d="M13 32L48 10M32 24v13" stroke="${c}" stroke-width="7" stroke-linecap="round"/>`,piston:`<rect x="18" y="7" width="28" height="11" rx="3" fill="${c}"/><path d="M32 18v17" stroke="#ddd" stroke-width="5"/><rect x="20" y="34" width="24" height="7" fill="${c}"/>`,hinge:`<path d="M13 8v28h36V8M31 8v28" fill="none" stroke="${c}" stroke-width="5"/>`,belt:`<ellipse cx="19" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/><ellipse cx="45" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/>`,chain:`<path d="M12 22c0-7 10-7 10 0s10 7 10 0 10-7 10 0 10 7 10 0" fill="none" stroke="${c}" stroke-width="4"/>`,spring:`<path d="M10 22h7l5-10 7 20 7-20 7 20 5-10h6" fill="none" stroke="${c}" stroke-width="4"/>`,wheel:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,shaft:`<path d="M8 22h48" stroke="${c}" stroke-width="7"/>`,slider:`<path d="M8 22h48" stroke="${c}" stroke-width="4"/><rect x="25" y="12" width="14" height="20" rx="3" fill="${c}"/>`,crank:`<circle cx="22" cy="28" r="5" fill="${c}"/><path d="M22 28L42 10" stroke="${c}" stroke-width="6"/>`,platform:`<path d="M8 30h48v8H8zM14 30V15h36v15" fill="none" stroke="${c}" stroke-width="4"/>`,pulley:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="5" fill="${c}"/>`,bearing:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="7" fill="none" stroke="${c}" stroke-width="4"/>`,motor:`<rect x="13" y="10" width="38" height="25" rx="5" fill="none" stroke="${c}" stroke-width="5"/><path d="M32 10V4M32 35v6M51 22h7" stroke="${c}" stroke-width="4"/>`,rack:`<path d="M7 29h50v8H7z" fill="${c}"/><path d="M12 29l4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9" fill="none" stroke="${c}" stroke-width="3"/>`};return `<svg viewBox="0 0 64 44">${s[t]}</svg>`};
+const lib=document.getElementById('parts');
+defs.forEach(([id,n,d])=>{let el=document.createElement('div');el.className='part';el.draggable=true;el.innerHTML=icon(id)+`<b>${n}</b><small>${d}</small>`;el.addEventListener('dragstart',e=>e.dataTransfer.setData('part',id));el.addEventListener('click',()=>addPart(id,new THREE.Vector3((Math.random()-.5)*4,0,(Math.random()-.5)*4)));lib.append(el)});
+const canvas=document.querySelector('#view'),stage=document.querySelector('#stage');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0b1219);scene.fog=new THREE.Fog(0x0b1219,20,42);
+const camera=new THREE.PerspectiveCamera(48,1,.1,100);let target=new THREE.Vector3(0,0,0),radius=13,theta=.75,phi=1.05;
+function cameraUpdate(){phi=Math.max(.18,Math.min(1.48,phi));camera.position.set(target.x+radius*Math.sin(phi)*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*Math.sin(phi)*Math.cos(theta));camera.lookAt(target)}
+cameraUpdate();
+scene.add(new THREE.HemisphereLight(0xc5e5ff,0x27313a,2.1));let key=new THREE.DirectionalLight(0xffe0b5,3.2);key.position.set(6,12,7);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.camera.left=-15;key.shadow.camera.right=15;key.shadow.camera.top=15;key.shadow.camera.bottom=-15;scene.add(key);let rim=new THREE.DirectionalLight(0x48cfe8,1.5);rim.position.set(-8,5,-6);scene.add(rim);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x17232c,roughness:.9,metalness:.15}));floor.rotation.x=-Math.PI/2;floor.position.y=-.14;floor.receiveShadow=true;scene.add(floor);
+let gridHelper=new THREE.GridHelper(40,40,0x3b6573,0x263c47);gridHelper.position.y=-.125;scene.add(gridHelper);
+const group=new THREE.Group();scene.add(group);
+let objects=[],selected=null,mode='build',gridOn=true,pieceOn=true,spacing=1,drag=null,orbit=null,clock=new THREE.Clock(),running=false;
+let physicsWorld=null, physicsReady=false, physicsAccumulator=0;
+async function initPhysics(){
+ await RAPIER.init();
+ physicsWorld=new RAPIER.World({x:0,y:-9.81,z:0});
+ physicsWorld.timestep=1/120;
+ const floorBody=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+ physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(100,.12,100).setTranslation(0,-.12,0).setFriction(1),floorBody);
+ physicsReady=true;
+ for(const item of objects) createPhysicsBody(item);
+}
+initPhysics().catch(err=>{console.error('Physics engine failed to start',err);document.getElementById('simState').textContent='PHYSICS ERROR';});
+const mat=(color,metal=.55,rough=.35)=>new THREE.MeshStandardMaterial({color,metalness:metal,roughness:rough});
+const metal=mat(0x8fa4b0,.82,.28),dark=mat(0x263640,.75,.4),steel=mat(0xb9c8cf,.85,.22);
+function mesh(geo,material,parent,x=0,y=0,z=0){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+function cylinderBetween(parent,a,b,r,material,radial=16){let v=new THREE.Vector3().subVectors(b,a),m=mesh(new THREE.CylinderGeometry(r,r,v.length(),radial),material,parent);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return m}
+function makeGear(root,r=.72,teeth=12){let g=new THREE.Group();root.add(g);g.userData.teeth=teeth;g.userData.radius=r;const gold=mat(palette.gear,.78,.25);mesh(new THREE.CylinderGeometry(r*.78,r*.78,.22,Math.max(32,teeth*4)),gold,g,0,0,0);for(let i=0;i<teeth;i++){let a=i*Math.PI*2/teeth,b=mesh(new THREE.BoxGeometry(Math.max(.09,r*.34),.22,Math.max(.13,r*.34)),gold,g,Math.cos(a)*r,0,Math.sin(a)*r);b.rotation.y=-a}mesh(new THREE.CylinderGeometry(.22,.22,.25,32),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,24),steel,g,0,0,0);return g}
+function createVisual(type){let root=new THREE.Group(),c=mat(palette[type],.65,.32);
+ switch(type){
+ case'gear':{let g=makeGear(root,.72,12);g.userData.gearVisual=true;break;}
+ case'wheel':{let w=mesh(new THREE.CylinderGeometry(.8,.8,.24,48),dark,root);w.rotation.z=Math.PI/2;let tire=mesh(new THREE.TorusGeometry(.68,.13,12,48),mat(0x263039,.25,.72),root);tire.rotation.y=Math.PI/2;let hub=mesh(new THREE.CylinderGeometry(.2,.2,.3,32),steel,root);hub.rotation.z=Math.PI/2;break}
+ case'lever':mesh(new THREE.BoxGeometry(1.9,.18,.22),c,root,.15,.35,0);mesh(new THREE.CylinderGeometry(.2,.2,.22,24),steel,root,-.75,.15,0);mesh(new THREE.SphereGeometry(.13,20,16),dark,root,1.05,.35,0);break;
+ case'piston':mesh(new THREE.CylinderGeometry(.34,.34,.9,32),dark,root,0,.48,0);mesh(new THREE.CylinderGeometry(.29,.29,.08,32),c,root,0,.94,0);mesh(new THREE.CylinderGeometry(.09,.09,.8,20),steel,root,0,1.35,0);mesh(new THREE.BoxGeometry(.65,.13,.65),c,root,0,1.78,0);root.userData.moving= root.children[root.children.length-2];break;
+ case'hinge':mesh(new THREE.BoxGeometry(.22,1.2,.9),dark,root,-.42,0,0);mesh(new THREE.BoxGeometry(.22,1.2,.9),dark,root,.42,0,0);for(let y of [-.4,0,.4])mesh(new THREE.CylinderGeometry(.16,.16,.24,24),c,root,0,y,0);break;
+ case'belt':{let curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,.2,-.65),new THREE.Vector3(-.8,.2,-.85),new THREE.Vector3(.8,.2,-.85),new THREE.Vector3(1,.2,-.65),new THREE.Vector3(1,.2,.65),new THREE.Vector3(.8,.2,.85),new THREE.Vector3(-.8,.2,.85),new THREE.Vector3(-1,.2,.65),new THREE.Vector3(-1,.2,-.65)]);mesh(new THREE.TubeGeometry(curve,100,.07,10,false),c,root);for(let x of [-1,1]){let p=mesh(new THREE.CylinderGeometry(.34,.34,.3,32),dark,root,x,.2,0);p.rotation.z=Math.PI/2}break}
+ case'chain':for(let i=0;i<12;i++){let a=i*Math.PI*2/12;let link=mesh(new THREE.TorusGeometry(.2,.055,8,16),c,root,Math.cos(a)*.8,.25,Math.sin(a)*.8);link.rotation.x=Math.PI/2;link.rotation.z=a}break;
+ case'spring':{let pts=[];for(let i=0;i<=120;i++){let t=i/120;pts.push(new THREE.Vector3(Math.cos(t*Math.PI*12)*.25,t*1.5,Math.sin(t*Math.PI*12)*.25))}let curve=new THREE.CatmullRomCurve3(pts);mesh(new THREE.TubeGeometry(curve,160,.045,8,false),c,root);mesh(new THREE.CylinderGeometry(.32,.32,.08,24),dark,root,0,0,0);mesh(new THREE.CylinderGeometry(.32,.32,.08,24),dark,root,0,1.5,0);break}
+ case'shaft':cylinderBetween(root,new THREE.Vector3(-1,0,0),new THREE.Vector3(1,0,0),.12,steel,24);for(let x of [-.8,.8]){let ring=mesh(new THREE.CylinderGeometry(.22,.22,.12,24),c,root,x,0,0);ring.rotation.z=Math.PI/2}break;
+ case'slider':mesh(new THREE.BoxGeometry(2,.12,.3),dark,root,0,.12,0);mesh(new THREE.BoxGeometry(.5,.42,.55),c,root,0,.4,0);mesh(new THREE.BoxGeometry(.18,.16,.18),steel,root,0,.7,0);break;
+ case'crank':mesh(new THREE.CylinderGeometry(.2,.2,.3,24),steel,root,0,0,0);mesh(new THREE.BoxGeometry(1.2,.16,.2),c,root,.42,.18,0);mesh(new THREE.CylinderGeometry(.16,.16,.28,24),steel,root,.95,.18,0);break;
+ case'pulley':{mesh(new THREE.CylinderGeometry(.62,.62,.24,48),dark,root);for(let y of [-.13,.13])mesh(new THREE.TorusGeometry(.53,.075,10,40),c,root,0,y,0);mesh(new THREE.CylinderGeometry(.18,.18,.34,32),steel,root);break}
+ case'bearing':{mesh(new THREE.CylinderGeometry(.42,.42,.2,40),dark,root);mesh(new THREE.TorusGeometry(.28,.08,12,36),steel,root,0,.13,0);mesh(new THREE.CylinderGeometry(.16,.16,.24,32),c,root);break}
+ case'motor':{mesh(new THREE.CylinderGeometry(.42,.42,.95,40),dark,root);mesh(new THREE.CylinderGeometry(.44,.44,.12,40),c,root,0,.48,0);mesh(new THREE.CylinderGeometry(.44,.44,.12,40),c,root,0,-.48,0);mesh(new THREE.CylinderGeometry(.12,.12,.45,24),steel,root,0,.65,0);break}
+ case'rack':{mesh(new THREE.BoxGeometry(2,.16,.35),dark,root,0,0,0);for(let x=-.85;x<=.86;x+=.28)mesh(new THREE.BoxGeometry(.13,.18,.35),c,root,x,.16,0);break}
+ case'platform':mesh(new THREE.BoxGeometry(2.1,.25,1.5),c,root,0,.05,0);for(let x of [-.8,.8])for(let z of [-.5,.5])mesh(new THREE.BoxGeometry(.18,.8,.18),dark,root,x,-.42,z);break;
+ }
+ root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});return root}
+function createPhysicsBody(item){
+ if(!physicsReady||item.body)return;
+ const {root,type}=item,p=root.position;
+ const fixed=['platform','belt','chain','bearing','rack'].includes(type);
+ const desc=(fixed?RAPIER.RigidBodyDesc.fixed():RAPIER.RigidBodyDesc.dynamic())
+  .setTranslation(p.x,.12,p.z).setLinearDamping(.35).setAngularDamping(.22).setCanSleep(false);
+ const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
+ const addCollider=(desc)=>{const c=physicsWorld.createCollider(desc,body);item.colliders.push(c);return c};
+ if(type==='gear'){
+  const teeth=root.userData.teeth||12,radius=teeth*.06;
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.72)).setFriction(.85).setRestitution(.015).setMass(1.1));
+  for(let i=0;i<teeth;i++){
+   const a=i*Math.PI*2/teeth,q={x:0,y:-Math.sin(a/2),z:0,w:Math.cos(a/2)};
+   addCollider(RAPIER.ColliderDesc.cuboid(.13,.105,Math.max(.055,Math.PI*radius/teeth*.58))
+    .setTranslation(Math.cos(a)*radius,0,Math.sin(a)*radius).setRotation(q).setFriction(.95).setRestitution(.01).setMass(.12));
+  }
+ }else{
+  const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
+  const v=sizes[type]||[.4,.2,.4];
+  addCollider(RAPIER.ColliderDesc.cuboid(...v).setFriction(type==='wheel'||type==='pulley'?.95:.72).setRestitution(.025).setMass(item.mass||1));
+ }
+ if(!fixed){
+  const rotary=['gear','wheel','shaft','lever','crank','pulley','motor'].includes(type);
+  if(rotary){
+   const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,.12,p.z));
+   physicsWorld.createImpulseJoint(RAPIER.JointData.revolute({x:0,y:0,z:0},{x:0,y:0,z:0},{x:0,y:1,z:0}),anchor,body,true);
+   item.anchor=anchor;
+  }
+ }
+}
+function rebuildPhysics(){
+ if(!physicsReady)return;
+ physicsWorld.free();physicsWorld=new RAPIER.World({x:0,y:-9.81,z:0});physicsWorld.timestep=1/120;
+ const floorBody=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+ physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(100,.12,100).setTranslation(0,-.12,0).setFriction(1),floorBody);
+ objects.forEach(o=>{o.body=null;o.anchor=null;createPhysicsBody(o)});
+}
+function syncPhysicsFromScene(item){
+ if(!item.body||!physicsWorld)return;
+ const p=item.root.position;
+ item.body.setTranslation({x:p.x,y:.12,z:p.z},true);
+ if(item.anchor)item.anchor.setTranslation({x:p.x,y:.12,z:p.z},true);
+ item.body.setLinvel({x:0,y:0,z:0},true);
+ item.body.setAngvel({x:0,y:0,z:0},true);
+}
+function addPart(type,pos){if(mode!=='build')return;let root=createVisual(type);root.position.set(pos.x,0,pos.z);root.userData={type,baseY:0,phase:Math.random()*6.28,basePos:pos.clone(),baseRot:0,spin:0};group.add(root);let item={root,type,motor:false,motorTorque:3,mass:1};root.userData.teeth=type==='gear'?12:undefined;objects.push(item);snapObject(item);createPhysicsBody(item);select(item);pushHistory();updateUI()}
+function select(item){if(selected?.root)selected.root.traverse(o=>{if(o.material?.emissive)o.material.emissive.setHex(0)});selected=item;if(item?.root)item.root.traverse(o=>{if(o.material?.emissive)o.material.emissive.setHex(0x16434b)});updateUI()}
+function updateUI(){
+ document.getElementById('partCount').textContent=objects.length;document.getElementById('countChip').textContent=objects.length+' PARTS';
+ document.getElementById('modeChip').textContent=mode==='play'?'▶ PHYSICS RUNNING':'● BUILD MODE';
+ document.getElementById('simState').textContent=!physicsReady?'LOADING…':mode==='play'?'RUNNING':'READY';
+ document.getElementById('undoBtn').disabled=historyIndex<=0;document.getElementById('redoBtn').disabled=historyIndex>=history.length-1;
+ const s=document.getElementById('selection');if(!selected){s.className='empty';s.textContent='Select a component in the 3D scene to edit its properties.';return}
+ const d=defs.find(x=>x[0]===selected.type),isGear=selected.type==='gear',teeth=selected.root.userData.teeth||12;
+ const canDrive=['gear','wheel','shaft','crank','pulley','motor','lever'].includes(selected.type);
+ s.className='';s.innerHTML=`${icon(selected.type)}<b>${d[1]}</b><div class="mini">${d[2]}</div>
+ <div class="row"><span>Position X</span><b>${selected.root.position.x.toFixed(2)}</b></div><div class="row"><span>Position Z</span><b>${selected.root.position.z.toFixed(2)}</b></div>
+ ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Pitch radius: ${(teeth*.06).toFixed(2)} units</div>`:''}
+ ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable this motor before pressing PLAY. Gear teeth transfer motion by physical contact.</div>`:''}
+ <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
+ if(isGear){document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,.06*n,n);visual.userData.gearVisual=true;rebuildPhysics();document.querySelector('.mini').textContent='Pitch radius: '+(n*.06).toFixed(2)+' units';drawOnce()};document.getElementById('teethInput').onchange=()=>pushHistory()}
+ if(canDrive){document.getElementById('motorToggle').onchange=e=>{selected.motor=e.target.checked;pushHistory();showToast(e.target.checked?'Motor enabled for this part':'Motor disabled')};document.getElementById('torqueInput').oninput=e=>{selected.motorTorque=+e.target.value;document.getElementById('torqueValue').textContent=selected.motorTorque.toFixed(1)+' Nm'};document.getElementById('torqueInput').onchange=()=>pushHistory()}
+ document.getElementById('rotate').onclick=()=>{selected.root.rotation.y+=Math.PI/12;syncPhysicsFromScene(selected);pushHistory();drawOnce()};
+ document.getElementById('duplicatePart').onclick=()=>duplicateSelected();
+ document.getElementById('delete').onclick=()=>deleteSelected();
+}
+function gearRadius(item){return (item.root.userData.teeth||12)*.06}
+function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){let desired=gearRadius(item)+gearRadius(o);if(Math.abs(d-desired)<bestD){bestD=Math.abs(d-desired);best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};item.root.rotation.y=o.root.rotation.y+Math.PI/Math.max(6,(o.root.userData.teeth||12))}}else if(d<1.35&&d<bestD){bestD=d;let angle=Math.atan2(dz,dx);best={x:o.root.position.x+Math.cos(angle)*1.0,z:o.root.position.z+Math.sin(angle)*1.0}}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(gridOn&&item.type!=='gear'){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
+
+function setMode(m){
+ if(m==='play'&&!physicsReady){showToast('Physics engine is still loading');return}
+ mode=m;document.getElementById('buildBtn').classList.toggle('active',m==='build');document.getElementById('playBtn').classList.toggle('active',m==='play');document.getElementById('playBtn').classList.toggle('primary',m==='build');
+ document.getElementById('help').textContent=m==='play'?'Real rigid-body simulation • gear teeth collide • motor torque drives connected parts':'Drag parts • drag empty space to orbit • scroll/pinch to zoom';
+ if(m==='play')objects.forEach(o=>{o.root.userData.basePos=o.root.position.clone();o.root.userData.baseRot=o.root.rotation.y});updateUI();
+}
+document.getElementById('buildBtn').onclick=()=>setMode('build');document.getElementById('playBtn').onclick=()=>setMode(mode==='play'?'build':'play');
+document.getElementById('resetBtn').onclick=()=>{setMode('build');objects.forEach(o=>{if(o.root.userData.basePos)o.root.position.copy(o.root.userData.basePos);o.root.rotation.set(0,o.root.userData.baseRot||0,0)});rebuildPhysics();drawOnce();showToast('Mechanism reset to its build pose')};
+document.getElementById('gridSwitch').onclick=e=>{gridOn=!gridOn;e.currentTarget.classList.toggle('on',gridOn)};document.getElementById('pieceSwitch').onclick=e=>{pieceOn=!pieceOn;e.currentTarget.classList.toggle('on',pieceOn)};document.getElementById('gridSize').oninput=e=>{spacing=+e.target.value;document.getElementById('gridLabel').textContent=spacing.toFixed(2)};
+const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+function pointerRay(e){let r=canvas.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);raycaster.setFromCamera(pointer,camera)}
+function groundPoint(e){pointerRay(e);let p=new THREE.Vector3();return raycaster.ray.intersectPlane(ground,p)?p:null}
+function hitObject(e){pointerRay(e);let meshes=[];objects.forEach(o=>o.root.traverse(c=>{if(c.isMesh)meshes.push(c)}));let hits=raycaster.intersectObjects(meshes,false);if(!hits.length)return null;let obj=hits[0].object;return objects.find(o=>{let n=obj;while(n&&n!==o.root)n=n.parent;return n===o.root})||null}
+let pointerDown=null;
+canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;pointerDown={x:e.clientX,y:e.clientY,moved:false};let hit=hitObject(e);if(mode==='build'&&hit){select(hit);let p=groundPoint(e);if(p){drag={item:hit,offset:new THREE.Vector3(hit.root.position.x-p.x,0,hit.root.position.z-p.z)};canvas.setPointerCapture(e.pointerId)}}else{select(null);orbit={x:e.clientX,y:e.clientY,theta,phi};canvas.setPointerCapture(e.pointerId)}});
+canvas.addEventListener('pointermove',e=>{if(drag&&mode==='build'){let p=groundPoint(e);if(p){drag.item.root.position.x=p.x+drag.offset.x;drag.item.root.position.z=p.z+drag.offset.z;if(gridOn){drag.item.root.position.x=Math.round(drag.item.root.position.x/spacing)*spacing;drag.item.root.position.z=Math.round(drag.item.root.position.z/spacing)*spacing}drawOnce()}return}if(orbit){let dx=e.clientX-orbit.x,dy=e.clientY-orbit.y;theta=orbit.theta-dx*.006;phi=orbit.phi+dy*.006;cameraUpdate()}});
+function endPointer(){if(drag){snapObject(drag.item);syncPhysicsFromScene(drag.item);drag=null;pushHistory()}orbit=null;pointerDown=null;drawOnce()}canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
+canvas.addEventListener('wheel',e=>{radius=Math.max(4,Math.min(30,radius+e.deltaY*.012));cameraUpdate();e.preventDefault()},{passive:false});
+let pinch=0;canvas.addEventListener('touchstart',e=>{if(e.touches.length===2)pinch=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)},{passive:true});canvas.addEventListener('touchmove',e=>{if(e.touches.length===2){let d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);radius=Math.max(4,Math.min(30,radius+(pinch-d)*.025));pinch=d;cameraUpdate();e.preventDefault()}},{passive:false});
+stage.addEventListener('dragover',e=>e.preventDefault());stage.addEventListener('drop',e=>{e.preventDefault();let type=e.dataTransfer.getData('part');if(!type)return;let rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);let p=new THREE.Vector3();if(raycaster.ray.intersectPlane(ground,p))addPart(type,p)});
+function simulate(dt,t){
+ if(!physicsReady||!physicsWorld)return;
+ physicsAccumulator=Math.min(physicsAccumulator+dt,.08);const step=1/120;
+ while(physicsAccumulator>=step){
+  for(const item of objects){if(item.motor&&item.body){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
+  physicsWorld.timestep=step;physicsWorld.step();physicsAccumulator-=step;
+ }
+ for(const item of objects){if(!item.body||item.body.isFixed())continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
+ if(selected?.body){const w=selected.body.angvel();const rpm=Math.round(Math.abs(w.y)*60/(Math.PI*2));const el=document.getElementById('simState');if(el)el.textContent=`RUNNING · ${rpm} RPM`}
+}
+
+function showToast(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>el.classList.remove('show'),1700)}
+function serializeProject(){return {format:'MECHLAB_PROJECT',version:2,created:new Date().toISOString(),parts:objects.map(o=>({type:o.type,x:o.root.position.x,y:o.root.position.y,z:o.root.position.z,rotationY:o.root.rotation.y,teeth:o.root.userData.teeth||12,motor:!!o.motor,motorTorque:o.motorTorque||3,mass:o.mass||1}))}}
+function snapshotKey(){return JSON.stringify(serializeProject().parts)}
+let history=[[]],historyIndex=0,historyRestoring=false;
+function pushHistory(){if(historyRestoring)return;const snap=serializeProject().parts;if(JSON.stringify(snap)===JSON.stringify(history[historyIndex]))return;history=history.slice(0,historyIndex+1);history.push(snap);if(history.length>80)history.shift();historyIndex=history.length-1;updateUI()}
+function restoreHistory(parts){historyRestoring=true;mode='build';group.clear();objects=[];selected=null;for(const d of parts){const root=createVisual(d.type);root.position.set(d.x||0,0,d.z||0);root.rotation.y=d.rotationY||0;root.userData={type:d.type,basePos:new THREE.Vector3(d.x||0,0,d.z||0),baseRot:d.rotationY||0,teeth:d.teeth||12};if(d.type==='gear'){const g=root.children.find(c=>c.userData.gearVisual);if(g)root.remove(g);const vis=makeGear(root,.06*(d.teeth||12),d.teeth||12);vis.userData.gearVisual=true}group.add(root);objects.push({root,type:d.type,motor:!!d.motor,motorTorque:d.motorTorque||3,mass:d.mass||1})}rebuildPhysics();historyRestoring=false;select(null);updateUI();drawOnce()}
+function undo(){if(historyIndex<=0)return;historyIndex--;restoreHistory(history[historyIndex]);showToast('Undo')}
+function redo(){if(historyIndex>=history.length-1)return;historyIndex++;restoreHistory(history[historyIndex]);showToast('Redo')}
+function duplicateSelected(){if(!selected||mode!=='build')return;const d=selected;addPart(d.type,new THREE.Vector3(d.root.position.x+1.1,0,d.root.position.z+.45));let copy=selected;copy.root.rotation.y=d.root.rotation.y;copy.root.userData.teeth=d.root.userData.teeth||12;copy.motor=d.motor;copy.motorTorque=d.motorTorque||3;if(copy.type==='gear'){const old=copy.root.children.find(c=>c.userData.gearVisual);if(old)copy.root.remove(old);const g=makeGear(copy.root,.06*copy.root.userData.teeth,copy.root.userData.teeth);g.userData.gearVisual=true;rebuildPhysics()}pushHistory();updateUI();showToast('Part duplicated')}
+function deleteSelected(){if(!selected)return;group.remove(selected.root);objects=objects.filter(o=>o!==selected);selected=null;rebuildPhysics();select(null);pushHistory();drawOnce();showToast('Part removed')}
+function downloadJSON(data,name){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+document.getElementById('saveBtn').onclick=()=>{const data=serializeProject();localStorage.setItem('mechlab-project',JSON.stringify(data));downloadJSON(data,'mechlab-project.json');showToast('Project saved and exported')};
+document.getElementById('loadBtn').onclick=()=>document.getElementById('projectFile').click();
+document.getElementById('projectFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data||!Array.isArray(data.parts))throw new Error('Invalid project');restoreHistory(data.parts);history=[[] , data.parts];historyIndex=1;showToast('Project loaded')}catch(err){showToast('Could not load that project file');console.error(err)}e.target.value=''};
+document.getElementById('undoBtn').onclick=undo;document.getElementById('redoBtn').onclick=redo;document.getElementById('duplicateBtn').onclick=duplicateSelected;
+window.addEventListener('keydown',e=>{if(e.target.matches('input'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();document.getElementById('saveBtn').click()}else if(e.key==='Delete'||e.key==='Backspace'){deleteSelected()}else if(e.key.toLowerCase()==='r'&&selected&&mode==='build'){selected.root.rotation.y+=Math.PI/12;syncPhysicsFromScene(selected);pushHistory();drawOnce()}else if(e.code==='Space'){e.preventDefault();setMode(mode==='play'?'build':'play')}});
+function drawOnce(){renderer.render(scene,camera)}
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);if(mode==='play')simulate(dt,clock.elapsedTime);renderer.render(scene,camera)}
+function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera)}new ResizeObserver(resize).observe(stage);resize();updateUI();history=[serializeProject().parts];historyIndex=0;loop();
+</script></body></html>
