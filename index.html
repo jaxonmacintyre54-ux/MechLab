@@ -243,7 +243,7 @@ input[type=range]{accent-color:#e58b32}
   <div class="slice-settings">
    <div class="section">PROCESS SETTINGS</div>
    <label>Printer profile</label><select id="slicePrinter"><option value="generic">Generic Marlin · 220 × 220 × 220</option><option value="ad5m">Adventurer 5M · experimental generic output</option></select>
-   <label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
+   <label>Model scale (scene units → mm)</label><input id="sliceScale" type="number" min="1" max="100" step="1" value="10"><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
    <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
@@ -685,11 +685,11 @@ let slicedResult=null;
 function sliceMeshToLayers(){
  if(!objects.length)throw Error('Add parts before slicing.');
  if(mode==='play')throw Error('Stop the physics simulation before slicing.');
- const layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
- if(!(layerH>=.08&&layerH<=.32&&nozzle>=.2&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
+ const unitScale=+document.getElementById('sliceScale').value,layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
+ if(!(unitScale>=1&&unitScale<=100&&layerH>=.08&&layerH<=.32&&nozzle>=.2&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
  group.updateMatrixWorld(true);
  const tris=[];let minY=Infinity,maxY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
- group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}tris.push(v)}});
+ group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m).multiplyScalar(unitScale);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}tris.push(v)}});
  if(!tris.length||!Number.isFinite(minY)||maxY-minY<layerH*.5)throw Error('No usable solid mesh geometry found.');
  if(Math.ceil((maxY-minY)/layerH)>1400)throw Error('Too many layers for this browser preview. Increase layer height.');
  const width=maxX-minX,depth=maxZ-minZ,centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
@@ -707,7 +707,7 @@ function sliceMeshToLayers(){
  }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
  const area=width*depth,perLayer=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
- let gcode='; MECH LAB experimental slicer\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; line infill; no supports\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
+ let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; line infill; no supports\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
  let E=0;const fArea=Math.PI*(filament/2)**2,flow=nozzle*layerH/fArea;
  for(let li=0;li<layers.length;li++){const L=layers[li];gcode+='\n;LAYER:'+li+'\nG0 Z'+(L.y-minY+layerH/2).toFixed(3)+' F900\n';for(const path of L.paths){if(path.pts.length<2)continue;const first=path.pts[0],fx=(first.x-centerX+110).toFixed(3),fy=(first.z-centerZ+110).toFixed(3);gcode+='G0 X'+fx+' Y'+fy+' F9000\n';for(let j=1;j<path.pts.length+(path.kind==='wall'?1:0);j++){const p=path.pts[j%path.pts.length],prev=path.pts[(j-1)%path.pts.length],len=Math.hypot(p.x-prev.x,p.z-prev.z);E+=len*flow;gcode+='G1 X'+(p.x-centerX+110).toFixed(3)+' Y'+(p.z-centerZ+110).toFixed(3)+' E'+E.toFixed(5)+' F'+Math.round(speed*60)+'\n'}}}
  gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
@@ -767,22 +767,35 @@ function exportModel(format){
 
 document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
 document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
-document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
+document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
 let sliceDownloadUrl=null;
-document.getElementById('sliceDownload').onclick=()=>{
+document.getElementById('sliceDownload').onclick=async()=>{
  if(!slicedResult||!slicedResult.gcode){showToast('Slice the model first');return}
+ const content=slicedResult.gcode,filename='mechlab-sliced.gcode',blob=new Blob([content],{type:'text/plain'});
  try{
-  if(sliceDownloadUrl)URL.revokeObjectURL(sliceDownloadUrl);
-  const blob=new Blob([slicedResult.gcode],{type:'application/octet-stream'});
-  sliceDownloadUrl=URL.createObjectURL(blob);
+  const file=new File([blob],filename,{type:'text/plain'});
+  if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+   await navigator.share({files:[file],title:'MECH LAB G-code',text:'Experimental G-code export'});
+   showToast('G-code sent to Android share sheet');return;
+  }
+ }catch(err){if(err?.name==='AbortError')return;console.warn('File sharing unavailable; trying browser download',err)}
+ try{
   const link=document.getElementById('sliceDownloadLink');
-  link.href=sliceDownloadUrl;link.download='mechlab-sliced.gcode';link.style.display='inline-block';
-  link.textContent='Tap here to save mechlab-sliced.gcode';
-  const a=document.createElement('a');a.href=sliceDownloadUrl;a.download='mechlab-sliced.gcode';a.style.display='none';document.body.appendChild(a);a.click();a.remove();
-  showToast('G-code prepared · use the save link if needed');
- }catch(err){console.error('G-code download failed',err);showToast('Download failed: '+err.message)}
+  if(sliceDownloadUrl)URL.revokeObjectURL(sliceDownloadUrl);
+  sliceDownloadUrl=URL.createObjectURL(blob);
+  link.href=sliceDownloadUrl;link.download=filename;link.style.display='inline-block';link.textContent='Tap here to save the G-code file';
+  const a=document.createElement('a');a.href=sliceDownloadUrl;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+  showToast('Download started · if blocked, tap the save link');
+ }catch(err){
+  console.error('G-code download failed',err);
+  const w=window.open('','_blank');
+  if(w){w.document.write('<title>MECH LAB G-code</title><pre style="white-space:pre-wrap;word-break:break-all"></pre>');w.document.querySelector('pre').textContent=content;showToast('G-code opened as text · use Save or Share in browser');}
+  else{showToast('Browser blocked file export. Use Copy G-code below.');}
+ }
 };
+const copyGcodeBtn=document.createElement('button');copyGcodeBtn.className='slice-btn';copyGcodeBtn.textContent='COPY G-CODE';copyGcodeBtn.style.marginLeft='8px';document.querySelector('.slice-foot').appendChild(copyGcodeBtn);
+copyGcodeBtn.onclick=async()=>{if(!slicedResult)return;try{await navigator.clipboard.writeText(slicedResult.gcode);showToast('G-code copied to clipboard')}catch(err){const w=window.open('','_blank');if(w){w.document.write('<title>MECH LAB G-code</title><textarea style="width:100%;height:95vh"></textarea>');w.document.querySelector('textarea').value=slicedResult.gcode;showToast('Select and copy the G-code text')}else showToast('Could not open G-code text')}};
 window.addEventListener('resize',()=>{if(document.getElementById('slicerModal').classList.contains('open')){drawSlicePreview();drawSlice3DPreview()}});
 
 const exportMenu=document.getElementById('exportMenu');
