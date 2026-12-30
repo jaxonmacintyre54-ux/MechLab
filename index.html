@@ -769,7 +769,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
    for(let li=1;li<layers.length;li++){
     const polys=wallPolys[li],below=wallPolys[li-1];if(!polys.length)continue;
     for(const poly of polys)for(let k=0;k<poly.length;k++){
-     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(1,Math.ceil(len/2.5));
+     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(1,Math.ceil(len/8));
      for(let q=0;q<steps;q++){
       const t=q/steps,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
       let d=Infinity;for(const base of below)d=Math.min(d,pointDistance(p,base));
@@ -778,7 +778,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     }
    }
    // Collapse nearby overhang samples into support destinations to avoid one pillar per contour vertex.
-   const targetMap=new Map(),sampleGap=supportMode==='tree'?Math.max(3.5,nozzle*8):Math.max(5,nozzle*12);
+   const targetMap=new Map(),sampleGap=supportMode==='tree'?Math.max(8,nozzle*20):Math.max(10,nozzle*24);
    for(const p of targets){const key=Math.round(p.x/sampleGap)+','+Math.round(p.z/sampleGap)+','+Math.floor(p.top/Math.max(1,Math.round(3/layerH)));const old=targetMap.get(key);if(!old||p.top>old.top)targetMap.set(key,p)}
    const compact=[...targetMap.values()];
    const addRod=(layer, cx, cz, radius)=>{
@@ -786,19 +786,32 @@ async function sliceMeshToLayers(onProgress=()=>{}){
    };
    if(supportMode==='tree'){
     // Greedy spatial clustering shares a tapered trunk between nearby branches.
-    const clusters=[],cell=Math.max(8,nozzle*20);
+    const clusters=[],cell=Math.max(20,nozzle*45);
     for(const p of compact){let best=null,bd=cell;for(const c of clusters){const d=Math.hypot(p.x-c.x,p.z-c.z);if(d<bd){best=c;bd=d}}if(!best){best={x:p.x,z:p.z,targets:[]};clusters.push(best)}best.targets.push(p);best.x+=(p.x-best.x)/(best.targets.length);best.z+=(p.z-best.z)/(best.targets.length)}
     for(const c of clusters){
-     const top=Math.max(...c.targets.map(p=>p.top)),baseRadius=Math.min(nozzle*1.25,nozzle*.8+Math.sqrt(c.targets.length)*nozzle*.12);
-     for(let li=0;li<=top;li++){
-      const layer=layers[li],trunkRadius=baseRadius*(.85+.15*li/Math.max(1,top));
-      addRod(layer,c.x,c.z,trunkRadius);
+     // Limit each shared trunk to a few well-spaced branch tips; nearby samples share one tip.
+     const chosen=[],remaining=c.targets.slice().sort((a,b)=>b.top-a.top);
+     if(remaining.length)chosen.push(remaining.shift());
+     while(remaining.length&&chosen.length<3){
+      let best=-1,bestScore=-Infinity;
+      for(let i=0;i<remaining.length;i++){
+       const p=remaining[i],spacing=Math.min(...chosen.map(q=>Math.hypot(p.x-q.x,p.z-q.z)));
+       const score=spacing+Math.abs(p.top-chosen[0].top)*.35;
+       if(score>bestScore){bestScore=score;best=i}
+      }
+      if(best<0||bestScore<cell*.28)break;
+      chosen.push(remaining.splice(best,1)[0]);
      }
-     for(const p of c.targets){
-      const merge=Math.max(0,Math.min(p.top-1,Math.floor(p.top*.58)));
+     const top=Math.max(...chosen.map(p=>p.top)),baseRadius=Math.min(nozzle*1.35,nozzle*.9+Math.sqrt(chosen.length)*nozzle*.14);
+     for(let li=0;li<=top;li++){
+      const trunkRadius=baseRadius*(.85+.15*li/Math.max(1,top));
+      addRod(layers[li],c.x,c.z,trunkRadius);
+     }
+     for(const p of chosen){
+      const merge=Math.max(0,Math.min(p.top-1,Math.floor(p.top*.62)));
       for(let li=merge;li<=p.top;li++){
        const t=(li-merge)/Math.max(1,p.top-merge),x=c.x+(p.x-c.x)*t,z=c.z+(p.z-c.z)*t;
-       addRod(layers[li],x,z,nozzle*.62);
+       addRod(layers[li],x,z,nozzle*.58);
       }
      }
     }
