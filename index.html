@@ -203,12 +203,17 @@ input[type=range]{accent-color:#e58b32}
 .slice-settings{padding:14px;overflow:auto;background:#17222c;border-right:1px solid var(--line)}
 .slice-settings label{display:block;font-size:11px;color:var(--muted);margin:12px 0 5px}
 .slice-settings input,.slice-settings select{width:100%;background:#0d151c;color:var(--text);border:1px solid #405461;padding:9px}
-.slice-preview{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;padding:12px;gap:10px}
-#sliceCanvas{width:100%;height:100%;min-height:220px;background:#0b1117;border:1px solid var(--line);touch-action:pan-y}
+.slice-preview{display:grid;grid-template-rows:minmax(0,1fr) auto auto;min-width:0;min-height:0;padding:12px;gap:10px}
+.slice-viewports{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-height:260px}
+.slice-view{display:grid;grid-template-rows:auto minmax(0,1fr);gap:5px;min-width:0;min-height:0}
+.slice-view-title{font-size:10px;letter-spacing:1px;color:var(--muted)}
+#sliceCanvas,#slice3DCanvas{display:block;width:100%;height:100%;min-height:240px;background:#0b1117;border:1px solid var(--line);touch-action:pan-y}
+#slice3DCanvas{touch-action:pan-y}
 .slice-stats{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .slice-foot{border-top:1px solid var(--line);border-bottom:0;justify-content:flex-end}
 .slice-note{font-size:11px;line-height:1.45;color:#f3bd79;margin-top:12px}
 .slice-btn{background:#263946!important;border:1px solid #526b78!important;padding:10px 14px!important}.slice-btn.primary{background:#b96d28!important;color:#fff}
+@media(max-width:760px){.slice-viewports{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(180px,1fr) minmax(180px,1fr);overflow:auto}.slice-view{min-height:190px}#sliceCanvas,#slice3DCanvas{min-height:170px}}
 @media(max-width:650px){#slicerModal{grid-template-rows:auto 1fr auto}.slice-body{grid-template-columns:150px minmax(0,1fr)}.slice-settings{padding:9px}.slice-preview{padding:6px}.slice-head,.slice-foot{padding:8px}.slice-settings input,.slice-settings select{padding:7px;font-size:12px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -244,7 +249,7 @@ input[type=range]{accent-color:#e58b32}
    <button id="sliceRun" class="slice-btn primary" style="width:100%;margin-top:16px">SLICE MODEL</button>
    <div class="slice-note">BETA LIMITS: one contour shell, line infill, no generated supports, bridges or retraction tuning. Check dimensions and every layer before printing. Adventurer 5M output is not yet a validated manufacturer profile.</div>
   </div>
-  <div class="slice-preview"><canvas id="sliceCanvas"></canvas><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
+  <div class="slice-preview"><div class="slice-viewports"><div class="slice-view"><div class="slice-view-title">3D MODEL</div><canvas id="slice3DCanvas"></canvas></div><div class="slice-view"><div class="slice-view-title">SELECTED LAYER · TOP VIEW</div><canvas id="sliceCanvas"></canvas></div></div><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
  </div>
  <div class="slice-foot"><button id="sliceDownload" class="slice-btn primary" disabled>DOWNLOAD G-CODE</button></div>
 </div><script type="module">
@@ -707,7 +712,33 @@ function sliceMeshToLayers(){
  return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH};
 }
 function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;ctx.lineWidth=1.5;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#42d9e6';ctx.stroke()}document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm';}
-function openSlicer(){const panel=document.getElementById('slicerModal');if(!panel){console.error('Slicer panel missing');return}panel.classList.add('open');panel.style.display='grid';panel.setAttribute('aria-hidden','false');}
+let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null;
+function drawSlice3DPreview(){
+ const canvas=document.getElementById('slice3DCanvas');if(!canvas)return;
+ const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
+ try{
+  if(!slice3DRenderer){
+   slice3DRenderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});
+   slice3DRenderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+   slice3DRenderer.outputColorSpace=THREE.SRGBColorSpace;
+   slice3DScene=new THREE.Scene();slice3DScene.background=new THREE.Color(0x0b1117);
+   slice3DCamera=new THREE.PerspectiveCamera(38,1,0.01,10000);
+   slice3DScene.add(new THREE.HemisphereLight(0xddeeff,0x26313b,2));
+   const key=new THREE.DirectionalLight(0xffffff,2.2);key.position.set(4,7,5);slice3DScene.add(key);
+   const fill=new THREE.DirectionalLight(0x65bddd,0.8);fill.position.set(-5,2,-4);slice3DScene.add(fill);
+  }
+  if(!slice3DModel){
+   slice3DModel=group.clone(true);slice3DModel.updateMatrixWorld(true);
+   const bounds=new THREE.Box3().setFromObject(slice3DModel),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+   slice3DModel.position.sub(center);slice3DScene.add(slice3DModel);
+   const maxDim=Math.max(size.x,size.y,size.z,1),dist=maxDim*2.5;
+   slice3DCamera.position.set(dist*1.25,dist*0.9,dist*1.35);slice3DCamera.lookAt(0,0,0);
+   slice3DCamera.near=Math.max(0.01,maxDim/1000);slice3DCamera.far=maxDim*30;slice3DCamera.updateProjectionMatrix();
+  }
+  slice3DRenderer.setSize(w,h,false);slice3DCamera.aspect=w/h;slice3DCamera.updateProjectionMatrix();slice3DRenderer.render(slice3DScene,slice3DCamera);
+ }catch(err){console.error('3D slicer preview failed',err);const ctx=canvas.getContext('2d');ctx.fillStyle='#0b1117';ctx.fillRect(0,0,w,h);ctx.fillStyle='#f3bd79';ctx.fillText('3D preview unavailable',12,24);}
+}
+function openSlicer(){const panel=document.getElementById('slicerModal');if(!panel){console.error('Slicer panel missing');return}panel.classList.add('open');panel.style.display='grid';panel.setAttribute('aria-hidden','false');requestAnimationFrame(()=>{drawSlice3DPreview();if(slicedResult)drawSlicePreview()});}
 
 function exportModel(format){
  if(!objects.length){showToast('Add parts before exporting');return}
@@ -734,7 +765,7 @@ function exportModel(format){
 
 document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
 document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
-document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
+document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
 document.getElementById('sliceDownload').onclick=()=>{if(!slicedResult)return;const blob=new Blob([slicedResult.gcode],{type:'text/plain'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='mechlab-sliced.gcode';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showToast('Experimental G-code exported')};
 window.addEventListener('resize',()=>{if(document.getElementById('slicerModal').classList.contains('open'))drawSlicePreview()});
