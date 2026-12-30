@@ -255,12 +255,12 @@ input[type=range]{accent-color:#e58b32}
    <label>Wall thickness (mm)</label><input id="sliceWallThickness" type="number" min="0.4" max="4" step="0.2" value="1.2"><div class="slice-note">Sets the number of perimeter walls based on nozzle width.</div>
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style · approximate</option><option value="gyroid">Gyroid-style · approximate</option></select>
-   <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree-style branches</option><option value="block">Block / grid supports</option></select>
+   <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree supports · shared branches</option><option value="block">Sparse block / grid supports</option></select>
    <label>Support overhang threshold</label><select id="sliceOverhang"><option value="45">45° · standard</option><option value="50">50° · less support</option><option value="60">60° · minimal support</option></select>
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
    <label>Filament diameter (mm)</label><input id="sliceFilament" type="number" min="1.5" max="3" step="0.05" value="1.75">
    <button id="sliceRun" class="slice-btn primary" style="width:100%;margin-top:16px">SLICE MODEL</button>
-   <div class="slice-note">BETA LIMITS: one contour shell, line infill, no generated supports, bridges or retraction tuning. Check dimensions and every layer before printing. Adventurer 5M output is not yet a validated manufacturer profile.</div>
+   <div class="slice-note">BETA LIMITS: one contour shell, line infill, automatic supports are experimental; bridges or retraction tuning are not implemented. Check dimensions and every layer before printing. Adventurer 5M output is not yet a validated manufacturer profile.</div>
   </div>
   <div class="slice-preview"><div class="slice-viewports"><div class="slice-view"><div class="slice-view-title">3D PRINT PREVIEW · TOOLPATH ORDER</div><div class="slice-3d-wrap"><canvas id="slice3DCanvas"></canvas><div class="slice-progress"><div id="sliceProgressText">0% · Layer —</div><input id="sliceProgressRange" type="range" min="0" max="1000" value="0" disabled aria-label="Print progress"><div class="slice-progress-scale"><span>START</span><span>FINISH</span></div></div></div><div class="slice-play-controls"><button id="slicePlayBtn" class="slice-btn" disabled>▶ PLAY PRINT</button><button id="sliceResetBtn" class="slice-btn" disabled>↺ RESET</button><label>Playback <select id="slicePlaySpeed"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option><option value="30">30×</option></select></label></div></div><div class="slice-view"><div class="slice-view-title">SELECTED LAYER · TOP VIEW</div><canvas id="sliceCanvas"></canvas></div></div><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
  </div>
@@ -762,14 +762,52 @@ async function sliceMeshToLayers(onProgress=()=>{}){
   if(li%8===7){onProgress(Math.round((li+1)/count*100));await new Promise(resolve=>setTimeout(resolve,0))}
  }
   if(supportMode!=='none'){
-   const supportColumns=[];
-   const isCarried=(p,polysBelow)=>polysBelow.some(poly=>{if(pointIn(p,poly))return true;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;if(Math.hypot(p.x-ex,p.z-ez)<=nozzle*.8)return true}return false});
+   const wallPolys=layers.map(layer=>layer.paths.filter(p=>p.kind==='wall'&&p.pts.length>=3).map(p=>p.pts));
+   const pointDistance=(p,poly)=>{if(pointIn(p,poly))return 0;let best=Infinity;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;best=Math.min(best,Math.hypot(p.x-ex,p.z-ez))}return best};
+   const maxOverhang=layerH*Math.tan(overhang*Math.PI/180),targets=[];
+   // Sample the underside boundary at a physical spacing, not an arbitrary vertex count.
    for(let li=1;li<layers.length;li++){
-    const current=layers[li],below=layers[li-1],contours=current.paths.filter(p=>p.kind==='wall'&&p.pts.length>=3);
-    for(const contour of contours){const poly=contour.pts,stride=Math.max(1,Math.floor(poly.length/32));for(let k=0;k<poly.length;k+=stride){const a=poly[k],b=poly[(k+1)%poly.length],mid={x:(a.x+b.x)/2,z:(a.z+b.z)/2};for(const p of [a,mid])if(!isCarried(p,below.paths.filter(q=>q.kind==='wall').map(q=>q.pts)))supportColumns.push({x:p.x,z:p.z,top:li});}}
+    const polys=wallPolys[li],below=wallPolys[li-1];if(!polys.length)continue;
+    for(const poly of polys)for(let k=0;k<poly.length;k++){
+     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(1,Math.ceil(len/2.5));
+     for(let q=0;q<steps;q++){
+      const t=q/steps,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+      let d=Infinity;for(const base of below)d=Math.min(d,pointDistance(p,base));
+      if(d>maxOverhang+nozzle*.35)targets.push({x:p.x,z:p.z,top:li});
+     }
+    }
    }
-   const unique=new Map();for(const p of supportColumns)unique.set(Math.round(p.x/(nozzle*2))+','+Math.round(p.z/(nozzle*2))+','+p.top,p);
-   for(const p of unique.values())for(let li=0;li<=p.top;li++){const layer=layers[li],radius=nozzle*(supportMode==='tree'?1.25:1.7),dx=supportMode==='tree'?(p.x-centerX)*.012:0,dz=supportMode==='tree'?(p.z-centerZ)*.012:0;layer.paths.push({kind:'support',pts:[{x:p.x-dx-radius,z:p.z-dz},{x:p.x+dx+radius,z:p.z+dz}]});if(supportMode!=='tree')layer.paths.push({kind:'support',pts:[{x:p.x,z:p.z-radius},{x:p.x,z:p.z+radius}]});}
+   // Collapse nearby overhang samples into support destinations to avoid one pillar per contour vertex.
+   const targetMap=new Map(),sampleGap=supportMode==='tree'?Math.max(3.5,nozzle*8):Math.max(5,nozzle*12);
+   for(const p of targets){const key=Math.round(p.x/sampleGap)+','+Math.round(p.z/sampleGap)+','+Math.floor(p.top/Math.max(1,Math.round(3/layerH)));const old=targetMap.get(key);if(!old||p.top>old.top)targetMap.set(key,p)}
+   const compact=[...targetMap.values()];
+   const addRod=(layer, cx, cz, radius)=>{
+    const pts=[];for(let k=0;k<8;k++){const a=k*Math.PI/4;pts.push({x:cx+Math.cos(a)*radius,z:cz+Math.sin(a)*radius})}pts.push({...pts[0]});layer.paths.push({kind:'support',pts});
+   };
+   if(supportMode==='tree'){
+    // Greedy spatial clustering shares a tapered trunk between nearby branches.
+    const clusters=[],cell=Math.max(8,nozzle*20);
+    for(const p of compact){let best=null,bd=cell;for(const c of clusters){const d=Math.hypot(p.x-c.x,p.z-c.z);if(d<bd){best=c;bd=d}}if(!best){best={x:p.x,z:p.z,targets:[]};clusters.push(best)}best.targets.push(p);best.x+=(p.x-best.x)/(best.targets.length);best.z+=(p.z-best.z)/(best.targets.length)}
+    for(const c of clusters){
+     const top=Math.max(...c.targets.map(p=>p.top)),baseRadius=Math.min(nozzle*1.25,nozzle*.8+Math.sqrt(c.targets.length)*nozzle*.12);
+     for(let li=0;li<=top;li++){
+      const layer=layers[li],trunkRadius=baseRadius*(.85+.15*li/Math.max(1,top));
+      addRod(layer,c.x,c.z,trunkRadius);
+     }
+     for(const p of c.targets){
+      const merge=Math.max(0,Math.min(p.top-1,Math.floor(p.top*.58)));
+      for(let li=merge;li<=p.top;li++){
+       const t=(li-merge)/Math.max(1,p.top-merge),x=c.x+(p.x-c.x)*t,z=c.z+(p.z-c.z)*t;
+       addRod(layers[li],x,z,nozzle*.62);
+      }
+     }
+    }
+   }else{
+    // Block supports use a sparse, shared grid rather than a full solid column at every sample.
+    const cell=Math.max(5,nozzle*13),columns=new Map();
+    for(const p of compact){const key=Math.round(p.x/cell)+','+Math.round(p.z/cell),old=columns.get(key);if(!old||p.top>old.top)columns.set(key,p)}
+    for(const p of columns.values())for(let li=0;li<=p.top;li++)addRod(layers[li],p.x,p.z,nozzle*.85);
+   }
   }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
  const totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
