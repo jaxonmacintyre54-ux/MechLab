@@ -828,7 +828,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       const used=new Set();
       for(let ei=0;ei<edges.length;ei++)if(!used.has(ei)){
        const pts=[],first=edges[ei].a;let cur=ei,guard=0;
-       while(cur!==undefined&&!used.has(cur)&&guard++<edges.length+2){used.add(cur);const e=edges[cur];if(!pts.length)pts.push({x:minX+e.a[0]*step,z:minZ+e.a[1]*step});pts.push({x:minX+e.b[0]*step,z:minZ+e.b[1]*step});const next=starts.get(e.b.join(','))||[];cur=next.find(j=>!used.has(j))}
+       while(cur!==undefined&&!used.has(cur)&&guard++<edges.length+2){used.add(cur);const e=edges[cur];if(!pts.length)pts.push({x:e.a[0],z:e.a[1]});pts.push({x:e.b[0],z:e.b[1]});const next=starts.get(e.b.join(','))||[];cur=next.find(j=>!used.has(j))}
        if(pts.length>=4&&Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].z-pts[pts.length-1].z)<step*.2)layers[li].paths.push({kind:'support',pts});
       }
      }
