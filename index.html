@@ -796,15 +796,8 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      best.targets.push(p);const n=best.targets.length;
      best.x+=(p.x-best.x)/n;best.z+=(p.z-best.z)/n;
     }
-    const hull=(pts)=>{
-     pts.sort((a,b)=>a.x-b.x||a.z-b.z);
-     const cross=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x);
-     const lo=[],hi=[];
-     for(const p of pts){while(lo.length>1&&cross(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
-     for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(hi.length>1&&cross(hi[hi.length-2],hi[hi.length-1],p)<=0)hi.pop();hi.push(p)}
-     lo.pop();hi.pop();return lo.concat(hi);
-    };
     for(const c of clusters){
+     // A single connected centerline toolpath per layer: branches return to the shared trunk.
      const chosen=[],remaining=c.targets.slice().sort((a,b)=>b.top-a.top);
      if(remaining.length)chosen.push(remaining.shift());
      while(remaining.length&&chosen.length<3){
@@ -817,20 +810,20 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       if(bi<0||bs<cell*.28)break;
       chosen.push(remaining.splice(bi,1)[0]);
      }
-     const top=Math.max(...chosen.map(p=>p.top)),trunkR=nozzle*.95,branchR=nozzle*.58;
-     const branchStarts=chosen.map(p=>({p,merge:Math.max(0,Math.min(p.top-1,Math.floor(p.top*.62)))}));
+     const top=Math.max(...chosen.map(p=>p.top));
+     const branches=chosen.map(p=>({p,merge:Math.max(0,Math.min(p.top-1,Math.floor(p.top*.62)))}));
      for(let li=0;li<=top;li++){
-      const disks=[{x:c.x,z:c.z,r:trunkR}];
-      for(const br of branchStarts)if(li>=br.merge){
+      const active=branches.filter(br=>li>=br.merge);
+      const pts=[{x:c.x,z:c.z}];
+      for(const br of active){
        const t=(li-br.merge)/Math.max(1,br.p.top-br.merge);
-       disks.push({x:c.x+(br.p.x-c.x)*t,z:c.z+(br.p.z-c.z)*t,r:branchR});
+       const tip={x:c.x+(br.p.x-c.x)*t,z:c.z+(br.p.z-c.z)*t};
+       pts.push(tip,{x:c.x,z:c.z});
       }
-      const cloud=[];
-      for(const d of disks)for(let k=0;k<12;k++){
-       const a=k*Math.PI/6;cloud.push({x:d.x+Math.cos(a)*d.r,z:d.z+Math.sin(a)*d.r});
-      }
-      const outline=hull(cloud);
-      if(outline.length>=3){outline.push({...outline[0]});layers[li].paths.push({kind:'support',pts:outline})}
+      // Keep only meaningful moves and ensure a valid connected open path.
+      const clean=[pts[0]];
+      for(let k=1;k<pts.length;k++)if(Math.hypot(pts[k].x-clean[clean.length-1].x,pts[k].z-clean[clean.length-1].z)>nozzle*.35)clean.push(pts[k]);
+      if(clean.length>=2)layers[li].paths.push({kind:'support',pts:clean});
      }
     }
    }else{
