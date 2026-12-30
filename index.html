@@ -13,7 +13,7 @@ header{display:flex;align-items:center;gap:14px;padding:0 15px;background:#141e2
 .layout{min-height:0;display:grid;grid-template-columns:220px 1fr 215px;position:relative}
 aside{background:var(--panel);padding:12px;overflow:auto;border-right:1px solid var(--line)}aside.right{border:0;border-left:1px solid var(--line)}
 .section{font-size:10px;color:var(--muted);font-weight:900;letter-spacing:1.5px;margin:7px 0 10px}
-#parts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.part{border:1px solid var(--line);background:#202c36;border-radius:9px;padding:7px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:grab;touch-action:pan-y;user-select:none}.part:hover{border-color:var(--cyan);background:#263d46}.part svg{width:52px;height:43px}.part b{font-size:10px}.part small{font-size:9px;color:var(--muted)}
+#parts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.layer-list{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px}.layer-list button{padding:7px 5px;font-size:10px}.layer-list button.active{background:#16434a;border-color:var(--cyan);color:#c5fbff}.part{border:1px solid var(--line);background:#202c36;border-radius:9px;padding:7px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:grab;touch-action:pan-y;user-select:none}.part:hover{border-color:var(--cyan);background:#263d46}.part svg{width:52px;height:43px}.part b{font-size:10px}.part small{font-size:9px;color:var(--muted)}
 .stage{position:relative;min-width:0;min-height:0;background:#0b1117;overflow:hidden}#view{width:100%;height:100%;display:block;touch-action:none;outline:none}
 .hud{position:absolute;top:12px;left:12px;display:flex;gap:7px;pointer-events:none}.panelBtn{display:none;pointer-events:auto}.chip{background:#17232ddd;border:1px solid #40515e;border-radius:7px;padding:7px 9px;font-size:10px;color:#c0d0d8}
 .help{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#17232ddd;border:1px solid #40515e;border-radius:8px;padding:8px 12px;color:#a9bbc4;font-size:10px;white-space:nowrap;pointer-events:none}
@@ -38,6 +38,7 @@ input[type=range]{width:100%;accent-color:var(--cyan)}.tip,.empty{font-size:10px
 <aside><div class="section">PARTS LIBRARY</div><div id="parts"></div><div class="tip">Drag a component into the 3D workshop, or tap it to add it. Select a part to move, rotate or remove it.</div></aside>
 <main class="stage" id="stage"><canvas id="view"></canvas><div class="hud"><div class="chip" id="modeChip">● BUILD MODE</div><div class="chip" id="countChip">0 PARTS</div><button class="panelBtn" id="panelBtn">SETTINGS</button></div><div class="help" id="help">Drag parts • Drag empty space to orbit • Scroll/pinch to zoom</div><div class="toast" id="toast"></div></main>
 <aside class="right"><div class="section">WORKBENCH</div><div class="stat"><label>MECHANISM PARTS</label><strong id="partCount">0</strong></div><div class="stat"><label>SIMULATION</label><strong id="simState">STOPPED</strong></div>
+<div class="section" style="margin-top:18px">LAYER VIEW</div><div class="stat"><label>ACTIVE HEIGHT</label><strong id="layerHeight">ALL</strong></div><div class="toolrow"><button id="layerDown">↓ LOWER</button><button id="layerUp">↑ HIGHER</button></div><div class="toolrow"><button id="showAllLayers" style="width:100%">SHOW ALL LAYERS</button></div><div id="layerList" class="layer-list"></div><div class="tip">Choose a Y level to view only that layer. Use LOWER and HIGHER to move through levels, including empty ones.</div>
 <div class="section" style="margin-top:18px">SNAPPING</div><div class="row"><span>Snap to grid</span><div class="switch on" id="gridSwitch"></div></div><div class="row"><span>Snap to parts</span><div class="switch on" id="pieceSwitch"></div></div><div class="row"><span>Grid spacing</span><b id="gridLabel">1.0</b></div><input id="gridSize" type="range" min="0.5" max="2" step="0.25" value="1">
 <div class="section" style="margin-top:20px">SELECTED PART</div><div id="selection" class="empty">Select a component in the 3D scene.</div>
 <div class="tip">Orbit: drag empty space. Zoom: scroll or pinch. Move: drag a selected component. Use the rotation button to turn it around its vertical axis.</div></aside>
@@ -162,7 +163,25 @@ function syncPhysicsFromScene(item){
 }
 function addPart(type,pos){if(mode!=='build')return;let root=createVisual(type);root.position.set(pos.x,0,pos.z);root.userData={type,baseY:0,phase:Math.random()*6.28,basePos:pos.clone(),baseRot:0,spin:0};group.add(root);let item={root,type,motor:false,motorTorque:3,mass:1};root.userData.teeth=type==='gear'?12:undefined;root.userData.toothLength=type==='gear'?1:undefined;objects.push(item);item.bindId=0;snapObject(item);createPhysicsBody(item);select(item);pushHistory();updateUI()}
 function select(item){if(selected?.root)selected.root.traverse(o=>{if(o.material?.emissive)o.material.emissive.setHex(0)});selected=item;if(item?.root)item.root.traverse(o=>{if(o.material?.emissive)o.material.emissive.setHex(0x16434b)});updateUI()}
+let activeLayerView=null;
+const LAYER_STEP=.24;
+function applyLayerVisibility(){for(const o of objects)o.root.visible=activeLayerView===null||Math.abs(o.root.position.y-activeLayerView)<.12}
+function setLayerView(y){activeLayerView=y===null?null:Math.round(y/LAYER_STEP)*LAYER_STEP;applyLayerVisibility();renderLayerPanel();drawOnce()}
+function stepLayerView(delta){const base=activeLayerView===null?0:activeLayerView;setLayerView(base+delta*LAYER_STEP)}
+function renderLayerPanel(){
+ const height=document.getElementById('layerHeight'),list=document.getElementById('layerList');if(!height||!list)return;
+ height.textContent=activeLayerView===null?'ALL':activeLayerView.toFixed(2)+' Y';
+ const ys=objects.map(o=>o.root.position.y),min=Math.min(0,...ys),max=Math.max(0,...ys);
+ let lo=Math.floor(min/LAYER_STEP),hi=Math.ceil(max/LAYER_STEP);if(hi-lo>80){lo=Math.max(lo,hi-80)}
+ let html='';for(let n=hi;n>=lo;n--){const y=n*LAYER_STEP,count=objects.filter(o=>Math.abs(o.root.position.y-y)<.12).length,active=activeLayerView!==null&&Math.abs(activeLayerView-y)<.001;html+=`<button class="${active?'active':''}" data-layer-y="${y}">Y ${y.toFixed(2)} · ${count}</button>`}
+ list.innerHTML=html||'<div class="mini">No layers yet.</div>';
+ list.querySelectorAll('[data-layer-y]').forEach(btn=>btn.onclick=()=>setLayerView(+btn.dataset.layerY));
+}
+document.getElementById('layerDown').onclick=()=>stepLayerView(-1);
+document.getElementById('layerUp').onclick=()=>stepLayerView(1);
+document.getElementById('showAllLayers').onclick=()=>setLayerView(null);
 function updateUI(){
+ applyLayerVisibility();renderLayerPanel();
  document.getElementById('partCount').textContent=objects.length;document.getElementById('countChip').textContent=objects.length+' PARTS';
  document.getElementById('modeChip').textContent=mode==='play'?'▶ PHYSICS RUNNING':'● BUILD MODE';
  document.getElementById('simState').textContent=!physicsReady?'LOADING…':mode==='play'?'RUNNING':'READY';
@@ -276,7 +295,7 @@ document.getElementById('loadBtn').onclick=()=>document.getElementById('projectF
 document.getElementById('projectFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data||!Array.isArray(data.parts))throw new Error('Invalid project');restoreHistory(data.parts);history=[[] , data.parts];historyIndex=1;showToast('Project loaded')}catch(err){showToast('Could not load that project file');console.error(err)}e.target.value=''};
 document.getElementById('undoBtn').onclick=undo;document.getElementById('redoBtn').onclick=redo;document.getElementById('duplicateBtn').onclick=duplicateSelected;
 window.addEventListener('keydown',e=>{if(e.target.matches('input'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();document.getElementById('saveBtn').click()}else if(e.key==='Delete'||e.key==='Backspace'){deleteSelected()}else if(e.key.toLowerCase()==='r'&&selected&&mode==='build'){selected.root.rotation.y+=Math.PI/12;syncPhysicsFromScene(selected);pushHistory();drawOnce()}else if(e.code==='Space'){e.preventDefault();setMode(mode==='play'?'build':'play')}});
-function drawOnce(){renderer.render(scene,camera)}
-function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);if(mode==='play')simulate(dt,clock.elapsedTime);renderer.render(scene,camera)}
+function drawOnce(){applyLayerVisibility();renderer.render(scene,camera)}
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);if(mode==='play')simulate(dt,clock.elapsedTime);applyLayerVisibility();renderer.render(scene,camera)}
 function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera)}new ResizeObserver(resize).observe(stage);resize();updateUI();history=[serializeProject().parts];historyIndex=0;loop();
 </script></body></html>
