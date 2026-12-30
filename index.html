@@ -559,14 +559,14 @@ function snapObject(item){
    const desired=gearRadius(item)+gearRadius(o)+.018,err=Math.abs(d-desired);
    if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={kind:'external',other:o,line:Math.atan2(dz,dx)}}
   }else if(isExternalGearType(item.type)&&o.type==='internalGear'){
-   const desired=Math.max(.1,gearRadius(o)-gearRadius(item)-.012),err=Math.abs(d-desired);
+   const desired=Math.max(.1,gearRadius(o)-gearRadius(item)+.012),err=Math.abs(d-desired);
    if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={kind:'internal',other:o,line:Math.atan2(dz,dx)}}
   }else if(item.type==='internalGear'&&isExternalGearType(o.type)){
-   const desired=Math.max(.1,gearRadius(item)-gearRadius(o)-.012),err=Math.abs(d-desired);
+   const desired=Math.max(.1,gearRadius(item)-gearRadius(o)+.012),err=Math.abs(d-desired);
    if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={kind:'internal',other:o,line:Math.atan2(dz,dx)}}
   }else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}
  }
- if(best&&bestD<.85){
+ if(best&&bestD<(bestGear?.kind==='internal'?2:.85)){
   p.x=best.x;p.z=best.z;
   if(bestGear){if(bestGear.kind==='external')alignGearPhase(item,bestGear.other,bestGear.line);else if(item.type==='internalGear')alignInternalGearPhase(bestGear.other,item,bestGear.line+Math.PI);else alignInternalGearPhase(item,bestGear.other,bestGear.line)}
   else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
