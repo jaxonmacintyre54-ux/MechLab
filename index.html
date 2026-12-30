@@ -176,20 +176,19 @@ function findGearPairs(){
  }
  return pairs;
 }
-function driveGearTrains(){
- const gears=objects.filter(o=>o.type==='gear'&&o.body);
+function advanceGearTrains(dt){
+ const gears=objects.filter(o=>o.type==='gear');
  const adjacency=new Map(gears.map(g=>[g,[]]));
  for(const pair of findGearPairs()){
   adjacency.get(pair.a)?.push(pair.b);
   adjacency.get(pair.b)?.push(pair.a);
  }
  const assigned=new Map();
- // Each powered gear is a speed source. Meshing gears rotate in opposite
- // directions, with angular speed inversely proportional to tooth count.
+ // A powered gear drives its connected train. Speed is propagated using
+ // the tooth-count ratio; every mesh reverses direction.
  for(const source of gears){
   if(!source.motor||assigned.has(source))continue;
-  const sourceTeeth=source.root.userData.teeth||12;
-  const sourceOmega=Math.max(.25,(source.motorTorque||3)*.65);
+  const sourceOmega=Math.max(.5,(source.motorTorque||3)*1.15);
   assigned.set(source,sourceOmega);
   const queue=[source];
   while(queue.length){
@@ -203,8 +202,11 @@ function driveGearTrains(){
    }
   }
  }
+ // Drive the gear meshes directly. Rapier's contact solver is deliberately
+ // not used for gear teeth, so it cannot cancel the rotation or jam the train.
  for(const gear of gears){
-  gear.body.setAngvel({x:0,y:assigned.get(gear)||0,z:0},true);
+  const omega=assigned.get(gear)||0;
+  gear.root.rotation.y+=omega*dt;
  }
 }
 function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){let desired=gearRadius(item)+gearRadius(o);if(Math.abs(d-desired)<bestD){bestD=Math.abs(d-desired);best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};item.root.rotation.y=o.root.rotation.y+Math.PI/Math.max(6,(o.root.userData.teeth||12))}}else if(d<1.35&&d<bestD){bestD=d;let angle=Math.atan2(dz,dx);best={x:o.root.position.x+Math.cos(angle)*1.0,z:o.root.position.z+Math.sin(angle)*1.0}}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(gridOn&&item.type!=='gear'){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
@@ -233,11 +235,11 @@ function simulate(dt,t){
  if(!physicsReady||!physicsWorld)return;
  physicsAccumulator=Math.min(physicsAccumulator+dt,.08);const step=1/120;
  while(physicsAccumulator>=step){
-  driveGearTrains();
   for(const item of objects){if(item.motor&&item.body&&item.type!=='gear'){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
   physicsWorld.timestep=step;physicsWorld.step();physicsAccumulator-=step;
  }
- for(const item of objects){if(!item.body||item.body.isFixed())continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
+ advanceGearTrains(dt);
+ for(const item of objects){if(!item.body||item.body.isFixed()||item.type==='gear')continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
  if(selected?.body){const w=selected.body.angvel();const rpm=Math.round(Math.abs(w.y)*60/(Math.PI*2));const el=document.getElementById('simState');if(el)el.textContent=`RUNNING · ${rpm} RPM`}
 }
 
