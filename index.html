@@ -261,6 +261,7 @@ input[type=range]{accent-color:#e58b32}
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style · approximate</option><option value="gyroid">Gyroid-style · approximate</option></select>
    <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree supports · shared branches</option><option value="block">Sparse block / grid supports</option></select>
+   <label>Support placement</label><select id="sliceSupportPlacement"><option value="buildplate">Build plate only</option><option value="everywhere">Everywhere · build plate + model</option></select>
    <label>Support overhang threshold</label><select id="sliceOverhang"><option value="45">45° · standard</option><option value="50">50° · less support</option><option value="60">60° · minimal support</option></select>
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
    <label>Filament diameter (mm)</label><input id="sliceFilament" type="number" min="1.5" max="3" step="0.05" value="1.75">
@@ -714,7 +715,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
  if(!objects.length)throw Error('Add parts before slicing.');
  if(mode==='play')throw Error('Stop the physics simulation before slicing.');
  const unitScale=+document.getElementById('sliceScale').value,layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,wallThickness=+document.getElementById('sliceWallThickness').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
- const pattern=document.getElementById('sliceInfillPattern').value,supportMode=document.getElementById('sliceSupport').value,overhang=+document.getElementById('sliceOverhang').value;
+ const pattern=document.getElementById('sliceInfillPattern').value,supportMode=document.getElementById('sliceSupport').value,supportPlacement=document.getElementById('sliceSupportPlacement').value,overhang=+document.getElementById('sliceOverhang').value;
  if(!(unitScale>=1&&unitScale<=100&&layerH>=.08&&layerH<=.32&&nozzle>=.2&&nozzle<=1.2&&wallThickness>=.4&&wallThickness<=4&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
  group.updateMatrixWorld(true);
  const tris=[];let minY=Infinity,maxY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -863,28 +864,36 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      // Find a vertical trunk location that stays outside the model at every
      // layer. Never route a branch through the model to reach a contact.
      const candidates=[{x:c.cx,z:c.cz},...c.items.map(p=>({x:p.x,z:p.z}))];
-     let root=null;
+     let root=null,rootBaseLayer=-1;
+     const findRootBase=candidate=>{
+      if(supportPlacement==='buildplate'){
+       for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))return -1;
+       return 0;
+      }
+      let base=-1;
+      for(let li=0;li<layers.length-1;li++)if(regionContains(candidate,solidPolys[li]))base=li;
+      for(let li=base+1;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))return -1;
+      return base;
+     };
      for(const candidate of candidates){
       if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
-      let clear=true;
-      for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li])){clear=false;break}
-      if(clear){root=candidate;break}
+      const base=findRootBase(candidate);
+      if(base>=-1){root=candidate;rootBaseLayer=base;break}
      }
      if(!root){
       for(let radius=sampleStep;radius<=maxBranchReach*2&&!root;radius+=sampleStep){
        for(let k=0;k<24;k++){
         const a=k*Math.PI/12,candidate={x:c.cx+Math.cos(a)*radius,z:c.cz+Math.sin(a)*radius};
         if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
-        let clear=true;
-        for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li])){clear=false;break}
-        if(clear){root=candidate;break}
+        const base=findRootBase(candidate);
+        if(base>=-1){root=candidate;rootBaseLayer=base;break}
        }
       }
      }
      if(!root)continue;
      const top=Math.max(...c.items.map(p=>p.top));
      const trunkRadius=nozzle*2.0;
-     for(let li=0;li<top;li++){
+     for(let li=Math.max(0,rootBaseLayer+1);li<top;li++){
       if(!regionContains(root,solidPolys[li]))disks[li].push({x:root.x,z:root.z,r:trunkRadius});
      }
      for(const p of c.items){
@@ -893,7 +902,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       // vertical rise: rise >= horizontal run * tan(angle).
       const riseMm=distance*Math.tan(overhang*Math.PI/180);
       const branchRise=Math.max(2,Math.ceil(riseMm/layerH));
-      const mergeLayer=Math.max(0,p.top-branchRise);
+      const mergeLayer=Math.max(rootBaseLayer+1,p.top-branchRise);
       // Organic limbs curve gently instead of forming straight, rigid bars.
       const dx=p.x-root.x,dz=p.z-root.z,side=((Math.sin(p.x*12.9898+p.z*78.233)*43758.5453)%1);
       const bend=(side<0? -1:1)*Math.min(nozzle*2.8,distance*.09);
@@ -972,7 +981,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     // Block supports remain independent, broad square columns.
     for(const c of supportCells.values()){
      let last=-1;
-     for(let li=0;li<c.top;li++)if(regionContains({x:c.x,z:c.z},solidPolys[li]))last=li;
+     if(supportPlacement==='everywhere')for(let li=0;li<c.top;li++)if(regionContains({x:c.x,z:c.z},solidPolys[li]))last=li;
      const start=last+1,h=nozzle*1.15;
      for(let li=start;li<c.top;li++){
       if(regionContains({x:c.x,z:c.z},solidPolys[li]))continue;
@@ -985,7 +994,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
   }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
  const totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
- let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; Wall thickness: '+wallThickness+' mm; '+pattern+' infill; supports: '+supportMode+'\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
+ let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; Wall thickness: '+wallThickness+' mm; '+pattern+' infill; supports: '+supportMode+'; placement: '+supportPlacement+'\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
  let E=0;const fArea=Math.PI*(filament/2)**2,flow=nozzle*layerH/fArea;
  for(let li=0;li<layers.length;li++){const L=layers[li];gcode+='\n;LAYER:'+li+'\nG0 Z'+(L.y-minY+layerH/2).toFixed(3)+' F900\n';for(const path of L.paths){if(path.pts.length<2)continue;const first=path.pts[0],fx=(first.x-centerX+110).toFixed(3),fy=(first.z-centerZ+110).toFixed(3);gcode+='G0 X'+fx+' Y'+fy+' F9000\n';for(let j=1;j<path.pts.length+(path.kind==='wall'?1:0);j++){const p=path.pts[j%path.pts.length],prev=path.pts[(j-1)%path.pts.length],len=Math.hypot(p.x-prev.x,p.z-prev.z);E+=len*flow;gcode+='G1 X'+(p.x-centerX+110).toFixed(3)+' Y'+(p.z-centerZ+110).toFixed(3)+' E'+E.toFixed(5)+' F'+Math.round(speed*60)+'\n'}}}
  gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
