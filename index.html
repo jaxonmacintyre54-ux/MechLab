@@ -243,7 +243,7 @@ input[type=range]{accent-color:#e58b32}
   <div class="slice-settings">
    <div class="section">PROCESS SETTINGS</div>
    <label>Printer profile</label><select id="slicePrinter"><option value="generic">Generic Marlin · 220 × 220 × 220</option><option value="ad5m">Adventurer 5M · experimental generic output</option></select>
-   <label>Model scale (scene units → mm)</label><input id="sliceScale" type="number" min="1" max="100" step="1" value="10"><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
+   <label>Model scale (scene units → mm)</label><div class="slice-scale-row"><input id="sliceScale" type="number" min="1" max="100" step="1" value="100"><button type="button" id="sliceAutoFit" class="slice-btn">AUTO-FIT BED</button></div><div class="slice-note">Auto-fit scales the model to use up to 180 mm of the printer bed. Adjust the scale manually for a specific real-world size.</div><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
    <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
@@ -253,7 +253,7 @@ input[type=range]{accent-color:#e58b32}
   </div>
   <div class="slice-preview"><div class="slice-viewports"><div class="slice-view"><div class="slice-view-title">3D MODEL</div><canvas id="slice3DCanvas"></canvas></div><div class="slice-view"><div class="slice-view-title">SELECTED LAYER · TOP VIEW</div><canvas id="sliceCanvas"></canvas></div></div><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
  </div>
- <div class="slice-foot"><button id="sliceDownload" class="slice-btn primary" disabled>DOWNLOAD G-CODE</button><a id="sliceDownloadLink" href="#" download="mechlab-sliced.gcode" style="display:none;color:#7ed9e8;font-size:12px;padding:8px">Tap here if download does not start</a></div>
+ <div class="slice-foot"><button id="sliceDownload" class="slice-btn primary" disabled>DOWNLOAD G-CODE</button><button id="sliceShowText" class="slice-btn" disabled>OPEN / COPY TEXT</button><a id="sliceDownloadLink" href="#" download="mechlab-sliced.gcode" style="display:none;color:#7ed9e8;font-size:12px;padding:8px">Tap here to save the G-code file</a></div><div id="sliceTextPanel" style="display:none;padding:10px;background:#101820"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button id="sliceSelectText" class="slice-btn">SELECT ALL G-CODE</button><button id="sliceHideText" class="slice-btn">CLOSE TEXT</button></div><textarea id="sliceGcodeText" readonly spellcheck="false" style="width:100%;height:220px;box-sizing:border-box;background:#080d12;color:#d8e5ed;border:1px solid #344452;padding:10px;font:11px monospace;white-space:pre;overflow:auto"></textarea><div class="slice-note">If file downloads are blocked here, select all and copy this text into a .gcode file using a text editor.</div></div>
 </div><script type="module">
 import * as THREE from 'three';
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm';
@@ -682,6 +682,16 @@ function saveProject(downloadBackup=true){const data=serializeProject();try{loca
 document.getElementById('saveBtn').onclick=()=>saveProject(true);
 
 let slicedResult=null;
+function autoFitSliceScale(){
+ group.updateMatrixWorld(true);
+ const bounds=new THREE.Box3().setFromObject(group);
+ if(bounds.isEmpty())throw Error('Add visible parts before auto-fitting.');
+ const size=bounds.getSize(new THREE.Vector3());
+ const footprint=Math.max(size.x,size.z,0.001),height=Math.max(size.y,0.001);
+ const scale=Math.min(100,180/footprint,200/height);
+ document.getElementById('sliceScale').value=Math.max(1,Math.floor(scale*10)/10);
+ showToast('Auto-fit scale: '+document.getElementById('sliceScale').value+' mm per scene unit');
+}
 function sliceMeshToLayers(){
  if(!objects.length)throw Error('Add parts before slicing.');
  if(mode==='play')throw Error('Stop the physics simulation before slicing.');
@@ -767,9 +777,24 @@ function exportModel(format){
 
 document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
 document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
-document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
+document.getElementById('sliceAutoFit').onclick=()=>{try{autoFitSliceScale()}catch(err){showToast(err.message)}};
+document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceShowText').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
 let sliceDownloadUrl=null;
+function showGcodeText(){
+ if(!slicedResult?.gcode)return;
+ const panel=document.getElementById('sliceTextPanel');
+ document.getElementById('sliceGcodeText').value=slicedResult.gcode;
+ panel.style.display='block';
+ document.getElementById('sliceGcodeText').focus();
+ showToast('G-code text opened · use Select All G-code to copy');
+}
+document.getElementById('sliceShowText').onclick=showGcodeText;
+document.getElementById('sliceSelectText').onclick=()=>{
+ const area=document.getElementById('sliceGcodeText');area.focus();area.select();area.setSelectionRange(0,area.value.length);
+ try{const ok=document.execCommand('copy');showToast(ok?'G-code copied':'Text selected · choose Copy')}catch(err){showToast('Text selected · choose Copy')}
+};
+document.getElementById('sliceHideText').onclick=()=>{document.getElementById('sliceTextPanel').style.display='none'};
 document.getElementById('sliceDownload').onclick=async()=>{
  if(!slicedResult||!slicedResult.gcode){showToast('Slice the model first');return}
  const content=slicedResult.gcode,filename='mechlab-sliced.gcode',blob=new Blob([content],{type:'text/plain'});
