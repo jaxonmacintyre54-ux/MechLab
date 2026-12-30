@@ -261,7 +261,7 @@ input[type=range]{accent-color:#e58b32}
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style · approximate</option><option value="gyroid">Gyroid-style · approximate</option></select>
    <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree supports · shared branches</option><option value="block">Sparse block / grid supports</option></select>
-   <label>Support placement</label><select id="sliceSupportPlacement"><option value="buildplate">Build plate only</option><option value="everywhere">Everywhere · build plate + model</option></select>
+   <label>Support placement</label><select id="sliceSupportPlacement"><option value="buildplate">Build plate only</option><option value="model">On model only</option><option value="everywhere">Everywhere · build plate + model</option></select>
    <label>Support overhang threshold</label><select id="sliceOverhang"><option value="45">45° · standard</option><option value="50">50° · less support</option><option value="60">60° · minimal support</option></select>
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
    <label>Filament diameter (mm)</label><input id="sliceFilament" type="number" min="1.5" max="3" step="0.05" value="1.75">
@@ -866,13 +866,10 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      const candidates=[{x:c.cx,z:c.cz},...c.items.map(p=>({x:p.x,z:p.z}))];
      let root=null,rootBaseLayer=-1;
      const findRootBase=candidate=>{
-      if(supportPlacement==='buildplate'){
-       for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))return null;
-       return -1;
-      }
       let base=-1;
-      for(let li=0;li<layers.length-1;li++)if(regionContains(candidate,solidPolys[li]))base=li;
-      for(let li=base+1;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))return -1;
+      for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))base=li;
+      if(supportPlacement==='buildplate')return base===-1?-1:null;
+      if(supportPlacement==='model')return base>=0?base:null;
       return base;
      };
      for(const candidate of candidates){
