@@ -279,7 +279,7 @@ function makeInternalGear(root,teeth=24){
  const module=root.userData.module||.12,face=root.userData.faceWidth||.22,pitchR=module*teeth/2,rootR=pitchR+module,tipR=pitchR-module,outerR=rootR+.34;
  const shape=new THREE.Shape();shape.absarc(0,0,outerR,0,Math.PI*2,false);
  const hole=new THREE.Path(),steps=teeth*12;
- for(let j=0;j<=steps;j++){const k=steps-j,a=k/steps*Math.PI*2,phase=k%12,rad=(phase>=4&&phase<=8)?tipR:rootR,x=Math.cos(a)*rad,z=Math.sin(a)*rad;if(j===0)hole.moveTo(x,z);else hole.lineTo(x,z)}
+ for(let j=0;j<=steps;j++){const k=steps-j,a=k/steps*Math.PI*2,phase=k%12,edge=Math.min(phase,12-phase),rad=edge<=2?tipR:rootR,x=Math.cos(a)*rad,z=Math.sin(a)*rad;if(j===0)hole.moveTo(x,z);else hole.lineTo(x,z)}
  hole.closePath();shape.holes.push(hole);
  const geo=new THREE.ExtrudeGeometry(shape,{depth:face,steps:1,bevelEnabled:false,curveSegments:2});geo.translate(0,0,-face/2);geo.rotateX(Math.PI/2);
  const g=new THREE.Group();root.add(g);mesh(geo,mat(palette.internalGear,.78,.25),g);g.userData.internalGearVisual=true;g.userData.gearVisual=true;g.userData.pitchRadius=pitchR;return g;
@@ -549,7 +549,7 @@ function alignGearPhase(item,other,line){
  rotation=((rotation%pitchN)+pitchN)%pitchN;
  item.root.rotation.y=rotation;
 }
-function alignInternalGearPhase(external,ring,ringToExternal){const extN=external.root.userData.teeth||12,ringN=ring.root.userData.teeth||24,extPitch=2*Math.PI/extN,ringPitch=2*Math.PI/ringN,externalFacing=ringToExternal+Math.PI,ringFacing=ringToExternal,eIndex=Math.round(externalFacing/extPitch-.5),rIndex=Math.round(ringFacing/ringPitch);external.root.rotation.y=externalFacing-(eIndex+.5)*extPitch;ring.root.rotation.y=ringFacing-rIndex*ringPitch}
+function alignInternalGearPhase(external,ring,ringToExternal){const extN=external.root.userData.teeth||12,ringN=ring.root.userData.teeth||24,extPitch=2*Math.PI/extN,ringPitch=2*Math.PI/ringN,externalFacing=ringToExternal+Math.PI,ringFacing=ringToExternal,eIndex=Math.round(externalFacing/extPitch-.5),rIndex=Math.round(ringFacing/ringPitch);external.root.rotation.y=(eIndex+.5)*extPitch-externalFacing;ring.root.rotation.y=rIndex*ringPitch-ringFacing}
 function snapObject(item){
  const p=item.root.position;
  if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
