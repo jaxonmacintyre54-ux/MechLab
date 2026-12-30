@@ -865,7 +865,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
  return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH,pattern,supportMode};
 }
 function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.lineWidth=p.kind==='wall'?2.2:p.kind==='support'?1.7:2.0;ctx.strokeStyle=p.kind==='wall'?'#ffad55':p.kind==='support'?'#c58cff':'#38e8ff';ctx.stroke()}const infillCount=L.paths.filter(p=>p.kind==='infill').length,supportCount=L.paths.filter(p=>p.kind==='support').length;document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm · '+infillCount+' infill paths · '+supportCount+' support paths';}
-let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null,slice3DToolpath=null,slice3DOrbit={drag:false,x:0,y:0,theta:.72,phi:1.0,dist:1},slicePrintSegments=[],slicePrintCursor=0,slicePrintTimer=null,slicePrintLast=0;
+let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null,slice3DToolpath=null,slice3DOrbit={drag:false,x:0,y:0,theta:.72,phi:1.0,dist:1,minDist:.1,maxDist:10000},slicePrintSegments=[],slicePrintCursor=0,slicePrintTimer=null,slicePrintLast=0;
 function setSlicePrintProgress(value){
  slicePrintCursor=Math.max(0,Math.min(slicePrintSegments.length,Math.round(value)));
  if(slice3DToolpath)slice3DToolpath.geometry.setDrawRange(0,slicePrintCursor*2);
@@ -915,14 +915,14 @@ function drawSlice3DPreview(){
    canvas.addEventListener('pointerdown',e=>{slice3DOrbit.drag=true;slice3DOrbit.x=e.clientX;slice3DOrbit.y=e.clientY;canvas.setPointerCapture(e.pointerId)});
    canvas.addEventListener('pointermove',e=>{if(!slice3DOrbit.drag)return;const dx=e.clientX-slice3DOrbit.x,dy=e.clientY-slice3DOrbit.y;slice3DOrbit.x=e.clientX;slice3DOrbit.y=e.clientY;slice3DOrbit.theta-=dx*.008;slice3DOrbit.phi=Math.max(.18,Math.min(1.48,slice3DOrbit.phi+dy*.008));updateSlice3DCamera()});
    canvas.addEventListener('pointerup',()=>slice3DOrbit.drag=false);canvas.addEventListener('pointercancel',()=>slice3DOrbit.drag=false);
-   canvas.addEventListener('wheel',e=>{e.preventDefault();slice3DOrbit.dist=Math.max(.65,Math.min(4,slice3DOrbit.dist+e.deltaY*.001));updateSlice3DCamera()},{passive:false});
+   canvas.addEventListener('wheel',e=>{e.preventDefault();const delta=Math.max(-120,Math.min(120,e.deltaY));slice3DOrbit.dist=Math.max(slice3DOrbit.minDist,Math.min(slice3DOrbit.maxDist,slice3DOrbit.dist*Math.exp(delta*.001)));updateSlice3DCamera()},{passive:false});
   }
   if(!slice3DModel){
    group.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(group),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),scale=+document.getElementById('sliceScale').value;
    slice3DModel=group.clone(true);slice3DModel.scale.setScalar(scale);slice3DModel.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
    slice3DModel.traverse(o=>{if(o.isMesh){const mats=Array.isArray(o.material)?o.material.map(m=>m.clone()):[o.material.clone()];mats.forEach(m=>{m.transparent=true;m.opacity=.10;m.wireframe=true;m.depthWrite=false});o.material=Array.isArray(o.material)?mats:mats[0]}});
    slice3DScene.add(slice3DModel);
-   const maxDim=Math.max(size.x,size.y,size.z,1)*scale;slice3DOrbit.dist=maxDim*2.8;
+   const maxDim=Math.max(size.x,size.y,size.z,1)*scale;slice3DOrbit.minDist=Math.max(.05,maxDim*.22);slice3DOrbit.maxDist=Math.max(slice3DOrbit.minDist*20,maxDim*14);slice3DOrbit.dist=Math.max(slice3DOrbit.minDist,Math.min(slice3DOrbit.maxDist,maxDim*2.8));
    slice3DOrbit.targetY=(size.y*scale)/2;
   }
   slice3DRenderer.setSize(w,h,false);slice3DCamera.aspect=w/h;slice3DCamera.updateProjectionMatrix();updateSlice3DCamera();
