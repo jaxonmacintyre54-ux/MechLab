@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.8</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.9</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -843,158 +843,112 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     layers[li].paths.push({kind:'support',pts});
    };
    if(supportMode==='tree'){
-    // Build shared tree supports as overlapping disks, then polygonize their
-    // union per layer. The printer receives one fused outline, not a pile of
-    // individually closed circles.
-    // Consolidate dense neighboring contact samples before routing branches.
-    // This prevents many tiny twigs from creating broad, flat support crowns.
-    const rawContacts=[...supportCells.values()].sort((a,b)=>b.top-a.top);
-    const contacts=[];
-    const contactMergeRadius=sampleStep*1.35;
+    // Lightweight organic tree graph:
+    // 1) collapse dense contact samples into coarse target nodes,
+    // 2) connect each target to one shared trunk per nearby group,
+    // 3) rasterize the resulting tapered limbs once per layer.
+    // This deliberately avoids per-layer branch-to-branch searches and
+    // repeated polygon collision tests, the two largest sources of lag.
+    const rawContacts=[...supportCells.values()];
+    const mergeRadius=Math.max(sampleStep*1.8,nozzle*10);
+    const mergeCell=mergeRadius;
+    const bins=new Map(),contactNodes=[];
+    const binKey=(x,z)=>Math.floor(x/mergeCell)+','+Math.floor(z/mergeCell);
     for(const p of rawContacts){
-     let group=null,best=Infinity;
-     for(const q of contacts){
-      const d=Math.hypot(p.x-q.x,p.z-q.z);
-      if(d<contactMergeRadius&&Math.abs(p.top-q.top)<=Math.max(4,Math.ceil(1.2/layerH))&&d<best){group=q;best=d}
-     }
-     if(group){
-      group.x=(group.x*group.count+p.x)/(group.count+1);
-      group.z=(group.z*group.count+p.z)/(group.count+1);
-      group.top=Math.max(group.top,p.top);
-      group.count++;
-     }else contacts.push({x:p.x,z:p.z,top:p.top,count:1});
-    }
-    const clusters=[];
-    const maxBranchReach=Math.max(12,Math.min(22,nozzle*44));
-    for(const p of contacts){
-     let best=null,bd=Infinity;
-     for(const c of clusters){
-      const d=Math.hypot(p.x-c.cx,p.z-c.cz);
-      if(d<=maxBranchReach&&d<bd&&c.items.every(q=>Math.hypot(p.x-q.x,p.z-q.z)<=maxBranchReach*1.65)){best=c;bd=d}
-     }
-     if(!best){best={cx:p.x,cz:p.z,items:[]};clusters.push(best)}
-     best.items.push(p);
-     best.cx=best.items.reduce((v,q)=>v+q.x,0)/best.items.length;
-     best.cz=best.items.reduce((v,q)=>v+q.z,0)/best.items.length;
-    }
-    const disks=Array.from({length:layers.length},()=>[]);
-    for(const c of clusters){
-     // Find a vertical trunk location that stays outside the model at every
-     // layer. Never route a branch through the model to reach a contact.
-     const candidates=[{x:c.cx,z:c.cz},...c.items.map(p=>({x:p.x,z:p.z}))];
-     let root=null,rootBaseLayer=-1;
-     const findRootBase=candidate=>{
-      let base=-1;
-      for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li]))base=li;
-      if(supportPlacement==='buildplate')return base===-1?-1:null;
-      if(supportPlacement==='model')return base>=0?base:null;
-      return base;
-     };
-     for(const candidate of candidates){
-      if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
-      const base=findRootBase(candidate);
-      if(base!==null){root=candidate;rootBaseLayer=base;break}
-     }
-     if(!root){
-      for(let radius=sampleStep;radius<=maxBranchReach*2&&!root;radius+=sampleStep){
-       for(let k=0;k<24;k++){
-        const a=k*Math.PI/12,candidate={x:c.cx+Math.cos(a)*radius,z:c.cz+Math.sin(a)*radius};
-        if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
-        const base=findRootBase(candidate);
-        if(base>=-1){root=candidate;rootBaseLayer=base;break}
-       }
+     const gx=Math.floor(p.x/mergeCell),gz=Math.floor(p.z/mergeCell);
+     let best=null,bestD=mergeRadius;
+     for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
+      const list=bins.get((gx+ox)+','+(gz+oz));if(!list)continue;
+      for(const node of list){
+       if(Math.abs(node.top-p.top)>Math.max(8,Math.ceil(2/layerH)))continue;
+       const d=Math.hypot(node.x-p.x,node.z-p.z);
+       if(d<bestD){best=node;bestD=d}
       }
+     }
+     if(best){
+      best.x=(best.x*best.count+p.x)/(best.count+1);
+      best.z=(best.z*best.count+p.z)/(best.count+1);
+      best.top=Math.max(best.top,p.top);best.count++;
+     }else{
+      const node={x:p.x,z:p.z,top:p.top,count:1};
+      contactNodes.push(node);const key=binKey(node.x,node.z);
+      if(!bins.has(key))bins.set(key,[]);bins.get(key).push(node);
+     }
+    }
+    // Group nearby target nodes with a spatial hash. Each group receives
+    // one shared trunk; its limbs split only in the upper portion.
+    const groupRadius=Math.max(14,Math.min(26,nozzle*52));
+    const groupBins=new Map(),groups=[];
+    for(const node of contactNodes){
+     const gx=Math.floor(node.x/groupRadius),gz=Math.floor(node.z/groupRadius);
+     let group=null,nearest=groupRadius;
+     for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
+      const list=groupBins.get((gx+ox)+','+(gz+oz));if(!list)continue;
+      for(const g of list){
+       const d=Math.hypot(node.x-g.cx,node.z-g.cz);
+       if(d<nearest){nearest=d;group=g}
+      }
+     }
+     if(!group){
+      group={cx:node.x,cz:node.z,items:[],count:0};
+      groups.push(group);const key=gx+','+gz;
+      if(!groupBins.has(key))groupBins.set(key,[]);groupBins.get(key).push(group);
+     }
+     group.items.push(node);group.count++;
+     group.cx+=(node.x-group.cx)/group.count;
+     group.cz+=(node.z-group.cz)/group.count;
+    }
+    const layerDisks=Array.from({length:layers.length},()=>[]);
+    const rootRadius=Math.max(nozzle*2.2,1.0),tipRadius=Math.max(nozzle*1.05,.55);
+    for(const group of groups){
+     // Pick a root close to the group's center. Root-base detection is done
+     // once per group rather than repeatedly for every branch and layer.
+     const candidates=[{x:group.cx,z:group.cz},...group.items.slice(0,8).map(p=>({x:p.x,z:p.z}))];
+     let root=null,baseLayer=-1;
+     for(const candidate of candidates){
+      let base=-1;
+      if(supportPlacement!=='buildplate'){
+       for(let li=0;li<layers.length;li++){
+        if(regionContains(candidate,solidPolys[li]))base=li;
+       }
+      }else if(regionContains(candidate,solidPolys[0]))continue;
+      if(supportPlacement==='model'&&base<0)continue;
+      root=candidate;baseLayer=base;break;
      }
      if(!root)continue;
-     // Grow every contact from the same root. At the lower layers these
-     // tapered limbs overlap into one thick stem; as their paths diverge,
-     // the union naturally forms only the branches that are actually needed.
-     // Do not draw a separate vertical pole to the highest contact.
-     for(const p of c.items){
-      const distance=Math.hypot(p.x-root.x,p.z-root.z);
-      const rise=Math.max(0,(p.top-rootBaseLayer)*layerH);
-      const allowedRun=rise/Math.tan(overhang*Math.PI/180)+nozzle*.5;
-      if(distance>Math.min(maxBranchReach,allowedRun))continue;
-      const dx=p.x-root.x,dz=p.z-root.z;
-      const side=((Math.sin(p.x*12.9898+p.z*78.233)*43758.5453)%1);
-      const bend=(side<0?-1:1)*Math.min(nozzle*1.1,distance*.035);
-      for(let li=rootBaseLayer+1;li<=p.top;li++){
-       const u=(li-(rootBaseLayer+1))/Math.max(1,p.top-(rootBaseLayer+1));
-       const curve=Math.sin(Math.PI*u)*bend;
-       let x=root.x+dx*u-(dz/Math.max(distance,.001))*curve;
-       let z=root.z+dz*u+(dx/Math.max(distance,.001))*curve;
-       // A broad shared lower stem tapers into narrower terminal branches.
-       const r=nozzle*(2.65-1.5*u);
-       // Keep the limb outside the model. If its footprint clips the solid,
-       // nudge it back along its own path toward the common root.
-       let clear=false,safeX=x,safeZ=z;
-       for(let attempt=0;attempt<=10;attempt++){
-        clear=true;
-        for(let k=0;k<12;k++){
-         const a=k*Math.PI/6;
-         if(regionContains({x:safeX+Math.cos(a)*r,z:safeZ+Math.sin(a)*r},solidPolys[li])){clear=false;break}
-        }
-        if(clear)break;
-        const back=nozzle*.35;
-        safeX-=dx/Math.max(distance,.001)*back;
-        safeZ-=dz/Math.max(distance,.001)*back;
-       }
-       if(clear)disks[li].push({x:safeX,z:safeZ,r});
+     for(const target of group.items){
+      const dx=target.x-root.x,dz=target.z-root.z;
+      const distance=Math.hypot(dx,dz);
+      const top=Math.min(layers.length-1,target.top);
+      const rise=Math.max(layerH,(top-baseLayer)*layerH);
+      const maxRun=rise/Math.tan(overhang*Math.PI/180)+nozzle;
+      if(distance>Math.min(groupRadius*1.65,maxRun))continue;
+      const first=Math.max(0,baseLayer+1);
+      for(let li=first;li<=top;li++){
+       const u=Math.max(0,Math.min(1,(li-first)/Math.max(1,top-first)));
+       // Limbs share a broad lower stem, then diverge near their contacts.
+       const spread=u*u*(3-2*u);
+       const x=root.x+dx*spread,z=root.z+dz*spread;
+       const r=rootRadius+(tipRadius-rootRadius)*spread;
+       // One inexpensive center test per layer/limb. Avoid the former
+       // 12-point x 11-attempt collision loop.
+       if(regionContains({x,z},solidPolys[li]))continue;
+       layerDisks[li].push({x,z,r});
       }
      }
     }
-    // Branch attraction uses a spatial hash instead of comparing every
-    // branch with every other branch. This keeps the work close to linear as
-    // the number of support paths grows.
-    const mergeGap=Math.max(4.5,Math.min(8,nozzle*16));
-    const mergeCell=mergeGap+nozzle*4;
-    for(let li=0;li<disks.length;li++){
-     const layerDisks=disks[li],buckets=new Map(),used=new Uint8Array(layerDisks.length),connectors=[];
-     const cellKey=(x,z)=>Math.floor(x/mergeCell)+','+Math.floor(z/mergeCell);
-     for(let i=0;i<layerDisks.length;i++){
-      const d=layerDisks[i],key=cellKey(d.x,d.z);
-      if(!buckets.has(key))buckets.set(key,[]);
-      buckets.get(key).push(i);
-     }
-     for(let i=0;i<layerDisks.length;i++){
-      if(used[i])continue;
-      const p=layerDisks[i],gx=Math.floor(p.x/mergeCell),gz=Math.floor(p.z/mergeCell);
-      let nearest=-1,bestGap=mergeGap,bestDistance=Infinity;
-      for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
-       const nearby=buckets.get((gx+ox)+','+(gz+oz));
-       if(!nearby)continue;
-       for(const j of nearby){
-        if(j<=i||used[j])continue;
-        const q=layerDisks[j],dx=q.x-p.x,dz=q.z-p.z,distance=Math.hypot(dx,dz);
-        const gap=distance-p.r-q.r;
-        if(gap>.35&&gap<=bestGap&&distance<bestDistance){
-         nearest=j;bestGap=gap;bestDistance=distance;
-        }
-       }
-      }
-      if(nearest<0)continue;
-      const q=layerDisks[nearest],steps=Math.min(8,Math.max(2,Math.ceil(bestDistance/Math.max(1,nozzle*1.5))));
-      used[i]=used[nearest]=1;
-      for(let k=1;k<steps;k++){
-       const u=k/steps,x=p.x+(q.x-p.x)*u,z=p.z+(q.z-p.z)*u;
-       const r=Math.min(p.r,q.r)*(.92+.08*Math.sin(Math.PI*u));
-       if(!regionContains({x,z},solidPolys[li]))connectors.push({x,z,r});
-      }
-     }
-     if(connectors.length)layerDisks.push(...connectors);
-    }
-    // Raster union: adjacent support disks become one region. Extract only
-    // exposed cell edges, so internal circles and overlapping walls disappear.
-    const cell=Math.max(.35,Math.min(.8,nozzle*.55)),key=(x,z)=>x+','+z;
-    for(let li=0;li<disks.length;li++){
-     if(!disks[li].length)continue;
+    // Rasterize all disks in one pass per layer. Coarser cells dramatically
+    // reduce work while remaining comfortably below typical nozzle width.
+    const cell=Math.max(.65,Math.min(1.1,nozzle*.85)),key=(x,z)=>x+','+z;
+    for(let li=0;li<layerDisks.length;li++){
+     const disks=layerDisks[li];if(!disks.length)continue;
      const occupied=new Set();
-     for(const d of disks[li]){
+     for(const d of disks){
       const x0=Math.floor((d.x-d.r-minX)/cell),x1=Math.ceil((d.x+d.r-minX)/cell);
       const z0=Math.floor((d.z-d.r-minZ)/cell),z1=Math.ceil((d.z+d.r-minZ)/cell);
       for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){
        const x=minX+(gx+.5)*cell,z=minZ+(gz+.5)*cell;
-       if((x-d.x)**2+(z-d.z)**2<=(d.r+cell*.12)**2&&!regionContains({x,z},solidPolys[li]))occupied.add(key(gx,gz));
+       if((x-d.x)**2+(z-d.z)**2<=(d.r+cell*.15)**2)occupied.add(key(gx,gz));
       }
      }
      const edges=new Map(),addEdge=(a,b)=>{
@@ -1009,32 +963,28 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       if(!occupied.has(key(x-1,z)))addEdge([x,z+1],[x,z]);
      }
      while(edges.size){
-      const first=edges.entries().next().value,startKey=first[0],start=startKey.split(',').map(Number);
+      const firstEdge=edges.entries().next().value,start=firstEdge[0].split(',').map(Number);
       let cur=start,pts=[{x:minX+cur[0]*cell,z:minZ+cur[1]*cell}],guard=0;
-      while(guard++<occupied.size*5+20){
-       const k=key(cur[0],cur[1]),nexts=edges.get(k);
-       if(!nexts||!nexts.length)break;
+      while(guard++<occupied.size*4+16){
+       const k=key(cur[0],cur[1]),nexts=edges.get(k);if(!nexts?.length)break;
        const next=nexts.pop();if(!nexts.length)edges.delete(k);
        cur=next;pts.push({x:minX+cur[0]*cell,z:minZ+cur[1]*cell});
        if(cur[0]===start[0]&&cur[1]===start[1])break;
       }
       if(pts.length>=5&&Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].z-pts[pts.length-1].z)<cell*.1){
-       // Chaikin corner cutting rounds the raster-union boundary into a
-       // smooth, organic perimeter while retaining a single fused toolpath.
-       let smooth=pts.slice(0,-1);
-       for(let pass=0;pass<2&&smooth.length>=6;pass++){
-        const rounded=[];
-        for(let k=0;k<smooth.length;k++){
-         const a=smooth[k],b=smooth[(k+1)%smooth.length];
-         rounded.push({x:a.x*.75+b.x*.25,z:a.z*.75+b.z*.25});
-         rounded.push({x:a.x*.25+b.x*.75,z:a.z*.25+b.z*.75});
-        }
-        smooth=rounded;
+       // One inexpensive smoothing pass keeps organic contours without
+       // doubling polygon vertices repeatedly.
+       const smooth=[];
+       for(let k=0;k<pts.length-1;k++){
+        const a=pts[k],b=pts[k+1];
+        smooth.push({x:a.x*.75+b.x*.25,z:a.z*.75+b.z*.25});
+        smooth.push({x:a.x*.25+b.x*.75,z:a.z*.25+b.z*.75});
        }
        if(smooth.length>=6){smooth.push({...smooth[0]});layers[li].paths.push({kind:'support',pts:smooth});}
       }
      }
     }
+
    }else{
     // Block supports remain independent, broad square columns.
     for(const c of supportCells.values()){
