@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.5</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.6</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -906,66 +906,40 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       }
      }
      if(!root)continue;
-     const top=Math.max(...c.items.map(p=>p.top));
-     const trunkRadius=nozzle*1.65;
-     for(let li=Math.max(0,rootBaseLayer+1);li<top;li++){
-      if(!regionContains(root,solidPolys[li]))disks[li].push({x:root.x,z:root.z,r:trunkRadius});
-     }
-     // Build shared limbs first, then split them into short terminal twigs.
-     // Contacts at the same height are grouped spatially so they do not each
-     // grow a separate full-height branch from the trunk.
-     const groups=[];
-     const groupRadius=sampleStep*2.8;
+     // Grow every contact from the same root. At the lower layers these
+     // tapered limbs overlap into one thick stem; as their paths diverge,
+     // the union naturally forms only the branches that are actually needed.
+     // Do not draw a separate vertical pole to the highest contact.
      for(const p of c.items){
-      let target=null,best=Infinity;
-      for(const g of groups){
-       const d=Math.hypot(p.x-g.cx,p.z-g.cz);
-       if(d<=groupRadius&&d<best){target=g;best=d}
-      }
-      if(!target){target={items:[],cx:p.x,cz:p.z,top:p.top};groups.push(target)}
-      target.items.push(p);
-      target.cx=target.items.reduce((v,q)=>v+q.x,0)/target.items.length;
-      target.cz=target.items.reduce((v,q)=>v+q.z,0)/target.items.length;
-      target.top=Math.min(target.top,p.top);
-     }
-     const drawLimb=(from,to,fromLayer,toLayer,thickness=1)=>{
-      const distance=Math.hypot(to.x-from.x,to.z-from.z);
-      if(toLayer<=fromLayer)return;
-      const dx=to.x-from.x,dz=to.z-from.z;
-      const side=((Math.sin(to.x*12.9898+to.z*78.233)*43758.5453)%1);
-      const bend=(side<0?-1:1)*Math.min(nozzle*1.25,distance*.035);
-      for(let li=Math.max(rootBaseLayer+1,fromLayer);li<=toLayer;li++){
-       const u=(li-fromLayer)/Math.max(1,toLayer-fromLayer);
+      const distance=Math.hypot(p.x-root.x,p.z-root.z);
+      const rise=Math.max(0,(p.top-rootBaseLayer)*layerH);
+      const allowedRun=rise/Math.tan(overhang*Math.PI/180)+nozzle*.5;
+      if(distance>Math.min(maxBranchReach,allowedRun))continue;
+      const dx=p.x-root.x,dz=p.z-root.z;
+      const side=((Math.sin(p.x*12.9898+p.z*78.233)*43758.5453)%1);
+      const bend=(side<0?-1:1)*Math.min(nozzle*1.1,distance*.035);
+      for(let li=rootBaseLayer+1;li<=p.top;li++){
+       const u=(li-(rootBaseLayer+1))/Math.max(1,p.top-(rootBaseLayer+1));
        const curve=Math.sin(Math.PI*u)*bend;
-       const x=from.x+dx*u-(dz/Math.max(distance,.001))*curve;
-       const z=from.z+dz*u+(dx/Math.max(distance,.001))*curve;
-       const r=nozzle*(1.95-.72*u)*thickness;
-       let clear=true;
-       for(let k=0;k<12;k++){
-        const a=k*Math.PI/6;
-        if(regionContains({x:x+Math.cos(a)*r,z:z+Math.sin(a)*r},solidPolys[li])){clear=false;break}
+       let x=root.x+dx*u-(dz/Math.max(distance,.001))*curve;
+       let z=root.z+dz*u+(dx/Math.max(distance,.001))*curve;
+       // A broad shared lower stem tapers into narrower terminal branches.
+       const r=nozzle*(2.65-1.5*u);
+       // Keep the limb outside the model. If its footprint clips the solid,
+       // nudge it back along its own path toward the common root.
+       let clear=false,safeX=x,safeZ=z;
+       for(let attempt=0;attempt<=10;attempt++){
+        clear=true;
+        for(let k=0;k<12;k++){
+         const a=k*Math.PI/6;
+         if(regionContains({x:safeX+Math.cos(a)*r,z:safeZ+Math.sin(a)*r},solidPolys[li])){clear=false;break}
+        }
+        if(clear)break;
+        const back=nozzle*.35;
+        safeX-=dx/Math.max(distance,.001)*back;
+        safeZ-=dz/Math.max(distance,.001)*back;
        }
-       if(clear)disks[li].push({x,z,r});
-      }
-     };
-     for(const g of groups){
-      const spread=Math.max(...g.items.map(p=>Math.hypot(p.x-g.cx,p.z-g.cz)));
-      const top=Math.min(...g.items.map(p=>p.top));
-      // Put the split low enough that the shared limb reaches the whole group
-      // before it divides into its shorter contact branches.
-      const splitRise=Math.max(2,Math.ceil(spread*Math.tan(overhang*Math.PI/180)/layerH));
-      const splitLayer=top-splitRise;
-      const mainDistance=Math.hypot(g.cx-root.x,g.cz-root.z);
-      const mainRise=(splitLayer-rootBaseLayer)*layerH;
-      const mainReach=mainRise/Math.tan(overhang*Math.PI/180)+nozzle*.5;
-      if(splitLayer<=rootBaseLayer||mainDistance>Math.min(maxBranchReach,mainReach))continue;
-      drawLimb(root,{x:g.cx,z:g.cz},rootBaseLayer+1,splitLayer,1.12);
-      for(const p of g.items){
-       const childDistance=Math.hypot(p.x-g.cx,p.z-g.cz);
-       const childRise=(p.top-splitLayer)*layerH;
-       const childReach=childRise/Math.tan(overhang*Math.PI/180)+nozzle*.5;
-       if(childDistance>childReach)continue;
-       drawLimb({x:g.cx,z:g.cz},p,splitLayer,p.top,.82);
+       if(clear)disks[li].push({x:safeX,z:safeZ,r});
       }
      }
     }
@@ -1205,7 +1179,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v1.0.5';
- versionButton.title='MECH LAB release v1.0.5';
+ versionButton.textContent='v1.0.6';
+ versionButton.title='MECH LAB release v1.0.6';
 }
 </script></body></html>
