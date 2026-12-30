@@ -195,6 +195,21 @@ input[type=range]{accent-color:#e58b32}
 /* Component-accurate library thumbnails */
 .part .part-icon{height:58px;max-width:78px;filter:drop-shadow(0 2px 1px #0009)}
 @media(max-width:560px){.part .part-icon{height:49px;max-width:68px}}
+
+/* Built-in experimental slicer */
+#slicerModal{position:fixed;inset:0;z-index:20;background:#080d12ed;display:none;grid-template-rows:auto 1fr auto;color:var(--text)}
+#slicerModal.open{display:grid}.slice-head,.slice-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:#141e27;border-bottom:1px solid var(--line)}
+.slice-head strong{letter-spacing:1.5px}.slice-body{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0}
+.slice-settings{padding:14px;overflow:auto;background:#17222c;border-right:1px solid var(--line)}
+.slice-settings label{display:block;font-size:11px;color:var(--muted);margin:12px 0 5px}
+.slice-settings input,.slice-settings select{width:100%;background:#0d151c;color:var(--text);border:1px solid #405461;padding:9px}
+.slice-preview{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;padding:12px;gap:10px}
+#sliceCanvas{width:100%;height:100%;min-height:220px;background:#0b1117;border:1px solid var(--line);touch-action:pan-y}
+.slice-stats{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.slice-foot{border-top:1px solid var(--line);border-bottom:0;justify-content:flex-end}
+.slice-note{font-size:11px;line-height:1.45;color:#f3bd79;margin-top:12px}
+.slice-btn{background:#263946!important;border:1px solid #526b78!important;padding:10px 14px!important}.slice-btn.primary{background:#b96d28!important;color:#fff}
+@media(max-width:650px){#slicerModal{grid-template-rows:auto 1fr auto}.slice-body{grid-template-columns:150px minmax(0,1fr)}.slice-settings{padding:9px}.slice-preview{padding:6px}.slice-head,.slice-foot{padding:8px}.slice-settings input,.slice-settings select{padding:7px;font-size:12px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
@@ -203,7 +218,7 @@ input[type=range]{accent-color:#e58b32}
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">G-CODE · OPEN SLICER</button></div></div>
-<button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
+<button id="slicerBtn" title="Slice the current 3D model">SLICE</button><button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
 </div><input id="projectFile" type="file" accept=".json,application/json" hidden></header>
 <div class="layout">
 <aside><div class="section">PARTS LIBRARY · <span id="libraryCount">20</span></div><input id="partSearch" class="part-search" placeholder="Search components…" autocomplete="off"><div id="partCategories" class="category-row"></div><div id="parts"></div><div class="tip">Drag a component into the 3D workshop, or tap it to add it. Select a part to move, rotate or remove it.</div></aside>
@@ -214,7 +229,25 @@ input[type=range]{accent-color:#e58b32}
 <div class="section" style="margin-top:20px">SELECTED PART</div><div id="selection" class="empty">Select a component in the 3D scene.</div>
 <div class="tip">Orbit: drag empty space. Zoom: scroll or pinch. Move: drag a selected component. Use the rotation button to turn it around its vertical axis.</div></aside>
 </div></div>
-<script type="module">
+
+<div id="slicerModal" aria-hidden="true">
+ <div class="slice-head"><strong>MECH LAB / SLICER <span style="color:#ffb35d">BETA</span></strong><button id="sliceClose" class="slice-btn">CLOSE ✕</button></div>
+ <div class="slice-body">
+  <div class="slice-settings">
+   <div class="section">PROCESS SETTINGS</div>
+   <label>Printer profile</label><select id="slicePrinter"><option value="generic">Generic Marlin · 220 × 220 × 220</option><option value="ad5m">Adventurer 5M · experimental generic output</option></select>
+   <label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
+   <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
+   <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
+   <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
+   <label>Filament diameter (mm)</label><input id="sliceFilament" type="number" min="1.5" max="3" step="0.05" value="1.75">
+   <button id="sliceRun" class="slice-btn primary" style="width:100%;margin-top:16px">SLICE MODEL</button>
+   <div class="slice-note">BETA LIMITS: one contour shell, line infill, no generated supports, bridges or retraction tuning. Check dimensions and every layer before printing. Adventurer 5M output is not yet a validated manufacturer profile.</div>
+  </div>
+  <div class="slice-preview"><canvas id="sliceCanvas"></canvas><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
+ </div>
+ <div class="slice-foot"><button id="sliceDownload" class="slice-btn primary" disabled>DOWNLOAD G-CODE</button></div>
+</div><script type="module">
 import * as THREE from 'three';
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm';
 import { STLExporter } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/exporters/STLExporter.js';
@@ -640,6 +673,41 @@ function deleteSelected(){if(!selected)return;group.remove(selected.root);object
 function downloadJSON(data,name){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function saveProject(downloadBackup=true){const data=serializeProject();try{localStorage.setItem('mechlab-project',JSON.stringify(data));localStorage.setItem('mechlab-last-saved',new Date().toISOString())}catch(err){console.warn('Browser storage is full; use the downloaded backup.',err)}if(downloadBackup)downloadJSON(data,'mechlab-project.json');showToast(downloadBackup?'Project saved · JSON backup downloaded':'Project auto-saved in this browser')}
 document.getElementById('saveBtn').onclick=()=>saveProject(true);
+
+let slicedResult=null;
+function sliceMeshToLayers(){
+ if(!objects.length)throw Error('Add parts before slicing.');
+ if(mode==='play')throw Error('Stop the physics simulation before slicing.');
+ const layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
+ if(!(layerH>=.08&&layerH<=.32&&nozzle>=.2&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
+ group.updateMatrixWorld(true);
+ const tris=[];let minY=Infinity,maxY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}tris.push(v)}});
+ if(!tris.length||!Number.isFinite(minY)||maxY-minY<layerH*.5)throw Error('No usable solid mesh geometry found.');
+ const width=maxX-minX,depth=maxZ-minZ,centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
+ if(width>219||depth>219||maxY-minY>219)throw Error('Model exceeds the 220 mm build volume. Scale or reposition it first.');
+ const layers=[],count=Math.ceil((maxY-minY)/layerH),tol=.025;
+ for(let li=0;li<count;li++){
+  const y=minY+(li+.5)*layerH,segments=[];
+  for(const t of tris){const hits=[];for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3],da=a.y-y,db=b.y-y;if((da<0&&db>=0)||(db<0&&da>=0)){const u=(y-a.y)/(b.y-a.y);hits.push({x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u})}}if(hits.length===2&&Math.hypot(hits[0].x-hits[1].x,hits[0].z-hits[1].z)>1e-5)segments.push(hits)}
+  const key=p=>Math.round(p.x/tol)+','+Math.round(p.z/tol),ends=new Map();segments.forEach((seg,i)=>seg.forEach((p,e)=>{const k=key(p);if(!ends.has(k))ends.set(k,[]);ends.get(k).push([i,e])}));
+  const used=new Set(),polys=[];
+  for(let si=0;si<segments.length;si++){if(used.has(si))continue;used.add(si);let line=[segments[si][0],segments[si][1]],cur=segments[si][1],guard=0;while(guard++<segments.length+5){const opts=ends.get(key(cur))||[];const next=opts.find(([id])=>!used.has(id));if(!next)break;const [id,e]=next;used.add(id);const p=segments[id][1-e];line.push(p);cur=p;if(key(cur)===key(line[0]))break}if(line.length>=4&&key(line[0])===key(line[line.length-1])){line.pop();polys.push(line)}}
+  const paths=[];for(const poly of polys)paths.push({kind:'wall',pts:poly});
+  if(infillPct>0){const gap=Math.max(nozzle, nozzle*100/infillPct),x0=minX-nozzle,x1=maxX+nozzle;for(let x=x0;x<=x1;x+=gap){const zs=[];for(const poly of polys)for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length];if((a.x<=x&&b.x>x)||(b.x<=x&&a.x>x))zs.push(a.z+(b.z-a.z)*(x-a.x)/(b.x-a.x))}zs.sort((a,b)=>a-b);for(let j=0;j+1<zs.length;j+=2)if(zs[j+1]-zs[j]>nozzle*1.5)paths.push({kind:'infill',pts:[{x,z:zs[j]},{x,z:zs[j+1]}]})}}
+  layers.push({y,paths});
+ }
+ const area=width*depth,perLayer=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
+ let gcode='; MECH LAB experimental slicer\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; line infill; no supports\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
+ let E=0;const fArea=Math.PI*(filament/2)**2,flow=nozzle*layerH/fArea;
+ for(let li=0;li<layers.length;li++){const L=layers[li];gcode+='\n;LAYER:'+li+'\nG0 Z'+(L.y-minY+layerH/2).toFixed(3)+' F900\n';for(const path of L.paths){if(path.pts.length<2)continue;const first=path.pts[0],fx=(first.x-centerX+110).toFixed(3),fy=(first.z-centerZ+110).toFixed(3);gcode+='G0 X'+fx+' Y'+fy+' F9000\n';for(let j=1;j<path.pts.length+(path.kind==='wall'?1:0);j++){const p=path.pts[j%path.pts.length],prev=path.pts[(j-1)%path.pts.length],len=Math.hypot(p.x-prev.x,p.z-prev.z);E+=len*flow;gcode+='G1 X'+(p.x-centerX+110).toFixed(3)+' Y'+(p.z-centerZ+110).toFixed(3)+' E'+E.toFixed(5)+' F'+Math.round(speed*60)+'\n'}}}
+ gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
+ return {layers,gcode,width,depth,height:maxY-minY,totalLen,filamentLen,timeMin,layerH};
+}
+function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;ctx.lineWidth=1.5;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-(slicedResult.width/2+(objectsBoundsX||0)))*scale;const y=cy-(v.z-(slicedResult.depth/2+(objectsBoundsZ||0)))*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#42d9e6';ctx.stroke()}document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm';}
+let objectsBoundsX=0,objectsBoundsZ=0;
+function openSlicer(){document.getElementById('slicerModal').classList.add('open');document.getElementById('slicerModal').setAttribute('aria-hidden','false');}
+
 function exportModel(format){
  if(!objects.length){showToast('Add parts before exporting');return}
  const root=group;root.updateMatrixWorld(true);
@@ -662,6 +730,14 @@ function exportModel(format){
   else if(format==='glb'){const exporter=new GLTFExporter();exporter.parse(root,result=>finish(result,'model/gltf-binary','glb'),err=>{console.error(err);showToast('GLB export failed')},{binary:true,onlyVisible:true,trs:false});}
  }catch(err){console.error('Model export failed',err);showToast('Export failed · check console')}
 }
+
+document.getElementById('slicerBtn').onclick=openSlicer;
+document.getElementById('sliceClose').onclick=()=>{document.getElementById('slicerModal').classList.remove('open');document.getElementById('slicerModal').setAttribute('aria-hidden','true')};
+document.getElementById('sliceRun').onclick=()=>{try{const b=group.getWorldPosition(new THREE.Vector3());objectsBoundsX=b.x;objectsBoundsZ=b.z;slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
+document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
+document.getElementById('sliceDownload').onclick=()=>{if(!slicedResult)return;const blob=new Blob([slicedResult.gcode],{type:'text/plain'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='mechlab-sliced.gcode';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showToast('Experimental G-code exported')};
+window.addEventListener('resize',()=>{if(document.getElementById('slicerModal').classList.contains('open'))drawSlicePreview()});
+
 const exportMenu=document.getElementById('exportMenu');
 document.getElementById('exportBtn').onclick=()=>exportMenu.classList.toggle('open');
 exportMenu.querySelectorAll('[data-export]').forEach(btn=>btn.onclick=()=>{exportMenu.classList.remove('open');exportModel(btn.dataset.export)});
