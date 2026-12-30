@@ -889,11 +889,17 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       const riseMm=distance*Math.tan(overhang*Math.PI/180);
       const branchRise=Math.max(2,Math.ceil(riseMm/layerH));
       const mergeLayer=Math.max(0,p.top-branchRise);
-      const branchRadius=nozzle*1.45;
+      // Organic limbs curve gently instead of forming straight, rigid bars.
+      const dx=p.x-root.x,dz=p.z-root.z,side=((Math.sin(p.x*12.9898+p.z*78.233)*43758.5453)%1);
+      const bend=(side<0? -1:1)*Math.min(nozzle*2.8,distance*.09);
       for(let li=mergeLayer;li<=p.top;li++){
        const u=p.top===mergeLayer?1:(li-mergeLayer)/(p.top-mergeLayer);
-       const x=root.x+(p.x-root.x)*u,z=root.z+(p.z-root.z)*u;
-       const r=branchRadius+nozzle*.45*u;
+       const curve=Math.sin(Math.PI*u)*bend;
+       const x=root.x+dx*u-(dz/Math.max(distance,.001))*curve;
+       const z=root.z+dz*u+(dx/Math.max(distance,.001))*curve;
+       // Broad rounded junction, gently tapering toward the contact tip.
+       const taper=1.9-.72*u+.18*Math.sin(Math.PI*u);
+       const r=nozzle*taper;
        // Reject any branch section whose full footprint would intrude into
        // the model. The branch is not allowed to cut through solid geometry.
        let clear=true;
@@ -941,7 +947,19 @@ async function sliceMeshToLayers(onProgress=()=>{}){
        if(cur[0]===start[0]&&cur[1]===start[1])break;
       }
       if(pts.length>=5&&Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].z-pts[pts.length-1].z)<cell*.1){
-       layers[li].paths.push({kind:'support',pts});
+       // Chaikin corner cutting rounds the raster-union boundary into a
+       // smooth, organic perimeter while retaining a single fused toolpath.
+       let smooth=pts.slice(0,-1);
+       for(let pass=0;pass<2&&smooth.length>=6;pass++){
+        const rounded=[];
+        for(let k=0;k<smooth.length;k++){
+         const a=smooth[k],b=smooth[(k+1)%smooth.length];
+         rounded.push({x:a.x*.75+b.x*.25,z:a.z*.75+b.z*.25});
+         rounded.push({x:a.x*.25+b.x*.75,z:a.z*.25+b.z*.75});
+        }
+        smooth=rounded;
+       }
+       if(smooth.length>=6){smooth.push({...smooth[0]});layers[li].paths.push({kind:'support',pts:smooth});}
       }
      }
     }
