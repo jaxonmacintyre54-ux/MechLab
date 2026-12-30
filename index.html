@@ -104,7 +104,7 @@ function createPhysicsBody(item){
  const {root,type}=item,p=root.position;
  const fixed=['platform','belt','chain','bearing','rack'].includes(type);
  const desc=(fixed?RAPIER.RigidBodyDesc.fixed():RAPIER.RigidBodyDesc.dynamic())
-  .setTranslation(p.x,.12,p.z)
+  .setTranslation(p.x,p.y+.12,p.z)
   .setRotation({x:0,y:Math.sin(root.rotation.y/2),z:0,w:Math.cos(root.rotation.y/2)})
   .setLinearDamping(.08).setAngularDamping(.06).setCanSleep(false);
  const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
@@ -139,7 +139,7 @@ function createPhysicsBody(item){
  if(!fixed){
   const rotary=['gear','wheel','shaft','lever','crank','pulley','motor'].includes(type);
   if(rotary){
-   const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,.12,p.z));
+   const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,p.y+.12,p.z));
    physicsWorld.createImpulseJoint(RAPIER.JointData.revolute({x:0,y:0,z:0},{x:0,y:0,z:0},{x:0,y:1,z:0}),anchor,body,true);
    item.anchor=anchor;
   }
@@ -155,8 +155,8 @@ function rebuildPhysics(){
 function syncPhysicsFromScene(item){
  if(!item.body||!physicsWorld)return;
  const p=item.root.position;
- item.body.setTranslation({x:p.x,y:.12,z:p.z},true);
- if(item.anchor)item.anchor.setTranslation({x:p.x,y:.12,z:p.z},true);
+ item.body.setTranslation({x:p.x,y:p.y+.12,z:p.z},true);
+ if(item.anchor)item.anchor.setTranslation({x:p.x,y:p.y+.12,z:p.z},true);
  item.body.setLinvel({x:0,y:0,z:0},true);
  item.body.setAngvel({x:0,y:0,z:0},true);
 }
@@ -172,11 +172,16 @@ function updateUI(){
  const canDrive=['gear','wheel','shaft','crank','pulley','motor','lever'].includes(selected.type);
  s.className='';s.innerHTML=`${icon(selected.type)}<b>${d[1]}</b><div class="mini">${d[2]}</div>
  <div class="row"><span>Position X</span><b>${selected.root.position.x.toFixed(2)}</b></div><div class="row"><span>Position Z</span><b>${selected.root.position.z.toFixed(2)}</b></div>
- ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Standard 20° involute teeth · 0.12 module · fixed addendum and root clearance. Pitch radius: ${(teeth*.06).toFixed(2)} units. Matching gears mesh at the sum of their pitch radii.</div>`:''}
+ ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Standard 20° involute teeth · 0.12 module · fixed addendum and root clearance. Pitch radius: ${(teeth*.06).toFixed(2)} units.</div><div class="row"><span>Stack height</span><b id="stackHeightValue">${selected.root.position.y.toFixed(2)} units</b></div><div class="toolrow"><button id="stackUp">↑ Stack +0.24</button><button id="stackDown">↓ Lower −0.24</button></div><div class="mini">Stack gears directly above or below each other. Each layer has its own rotating axle.</div>`:''}
  ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable a gear motor before PLAY. Real tooth colliders transfer torque through contact; tooth spacing and alignment matter.</div>`:''}
  <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
  if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,null,n,1);visual.userData.gearVisual=true;selected.root.userData.toothLength=1;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  if(canDrive){document.getElementById('motorToggle').onchange=e=>{selected.motor=e.target.checked;pushHistory();showToast(e.target.checked?'Motor enabled for this part':'Motor disabled')};document.getElementById('torqueInput').oninput=e=>{selected.motorTorque=+e.target.value;document.getElementById('torqueValue').textContent=selected.motorTorque.toFixed(1)+' Nm'};document.getElementById('torqueInput').onchange=()=>pushHistory()}
+ if(isGear){
+  const moveLayer=delta=>{selected.root.position.y=Math.max(0,Math.round((selected.root.position.y+delta)/.24)*.24);syncPhysicsFromScene(selected);document.getElementById('stackHeightValue').textContent=selected.root.position.y.toFixed(2)+' units';pushHistory();drawOnce()};
+  document.getElementById('stackUp').onclick=()=>moveLayer(.24);
+  document.getElementById('stackDown').onclick=()=>moveLayer(-.24);
+ }
  document.getElementById('rotate').onclick=()=>{selected.root.rotation.y+=Math.PI/12;syncPhysicsFromScene(selected);pushHistory();drawOnce()};
  document.getElementById('duplicatePart').onclick=()=>duplicateSelected();
  document.getElementById('delete').onclick=()=>deleteSelected();
@@ -249,7 +254,7 @@ function serializeProject(){return {format:'MECHLAB_PROJECT',version:2,created:n
 function snapshotKey(){return JSON.stringify(serializeProject().parts)}
 let history=[[]],historyIndex=0,historyRestoring=false;
 function pushHistory(){if(historyRestoring)return;const snap=serializeProject().parts;if(JSON.stringify(snap)===JSON.stringify(history[historyIndex]))return;history=history.slice(0,historyIndex+1);history.push(snap);if(history.length>80)history.shift();historyIndex=history.length-1;updateUI()}
-function restoreHistory(parts){historyRestoring=true;mode='build';group.clear();objects=[];selected=null;for(const d of parts){const root=createVisual(d.type);root.position.set(d.x||0,0,d.z||0);root.rotation.y=d.rotationY||0;root.userData={type:d.type,basePos:new THREE.Vector3(d.x||0,0,d.z||0),baseRot:d.rotationY||0,teeth:d.teeth||12,toothLength:d.toothLength||1};if(d.type==='gear'){const g=root.children.find(c=>c.userData.gearVisual);if(g)root.remove(g);const vis=makeGear(root,null,d.teeth||12,d.toothLength||1);vis.userData.gearVisual=true}group.add(root);objects.push({root,type:d.type,motor:!!d.motor,motorTorque:d.motorTorque||3,mass:d.mass||1})}rebuildPhysics();historyRestoring=false;select(null);updateUI();drawOnce()}
+function restoreHistory(parts){historyRestoring=true;mode='build';group.clear();objects=[];selected=null;for(const d of parts){const root=createVisual(d.type);root.position.set(d.x||0,d.y||0,d.z||0);root.rotation.y=d.rotationY||0;root.userData={type:d.type,basePos:new THREE.Vector3(d.x||0,0,d.z||0),baseRot:d.rotationY||0,teeth:d.teeth||12,toothLength:d.toothLength||1};if(d.type==='gear'){const g=root.children.find(c=>c.userData.gearVisual);if(g)root.remove(g);const vis=makeGear(root,null,d.teeth||12,d.toothLength||1);vis.userData.gearVisual=true}group.add(root);objects.push({root,type:d.type,motor:!!d.motor,motorTorque:d.motorTorque||3,mass:d.mass||1})}rebuildPhysics();historyRestoring=false;select(null);updateUI();drawOnce()}
 function undo(){if(historyIndex<=0)return;historyIndex--;restoreHistory(history[historyIndex]);showToast('Undo')}
 function redo(){if(historyIndex>=history.length-1)return;historyIndex++;restoreHistory(history[historyIndex]);showToast('Redo')}
 function duplicateSelected(){if(!selected||mode!=='build')return;const d=selected;addPart(d.type,new THREE.Vector3(d.root.position.x+1.1,0,d.root.position.z+.45));let copy=selected;copy.root.rotation.y=d.root.rotation.y;copy.root.userData.teeth=d.root.userData.teeth||12;copy.motor=d.motor;copy.motorTorque=d.motorTorque||3;if(copy.type==='gear'){const old=copy.root.children.find(c=>c.userData.gearVisual);if(old)copy.root.remove(old);const g=makeGear(copy.root,null,copy.root.userData.teeth,copy.root.userData.toothLength||1);g.userData.gearVisual=true;rebuildPhysics()}pushHistory();updateUI();showToast('Part duplicated')}
