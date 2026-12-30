@@ -165,7 +165,7 @@ function updateUI(){
  s.className='';s.innerHTML=`${icon(selected.type)}<b>${d[1]}</b><div class="mini">${d[2]}</div>
  <div class="row"><span>Position X</span><b>${selected.root.position.x.toFixed(2)}</b></div><div class="row"><span>Position Z</span><b>${selected.root.position.z.toFixed(2)}</b></div>
  ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Pitch radius: ${(teeth*.06).toFixed(2)} units</div>`:''}
- ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable a gear motor before PLAY. Meshing gears are linked by tooth-count ratio, so they turn in opposite directions without tooth-collision lockups.</div>`:''}
+ ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable a gear motor before PLAY. Real tooth colliders transfer torque through contact; tooth spacing and alignment matter.</div>`:''}
  <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
  if(isGear){document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,.06*n,n);visual.userData.gearVisual=true;rebuildPhysics();document.querySelector('.mini').textContent='Pitch radius: '+(n*.06).toFixed(2)+' units';drawOnce()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  if(canDrive){document.getElementById('motorToggle').onchange=e=>{selected.motor=e.target.checked;pushHistory();showToast(e.target.checked?'Motor enabled for this part':'Motor disabled')};document.getElementById('torqueInput').oninput=e=>{selected.motorTorque=+e.target.value;document.getElementById('torqueValue').textContent=selected.motorTorque.toFixed(1)+' Nm'};document.getElementById('torqueInput').onchange=()=>pushHistory()}
@@ -174,53 +174,6 @@ function updateUI(){
  document.getElementById('delete').onclick=()=>deleteSelected();
 }
 function gearRadius(item){return (item.root.userData.teeth||12)*.06}
-function findGearPairs(){
- const gears=objects.filter(o=>o.type==='gear'&&o.body);
- const pairs=[];
- for(let i=0;i<gears.length;i++)for(let j=i+1;j<gears.length;j++){
-  const a=gears[i],b=gears[j];
-  const dx=b.root.position.x-a.root.position.x,dz=b.root.position.z-a.root.position.z;
-  const distance=Math.hypot(dx,dz),expected=gearRadius(a)+gearRadius(b);
-  const tolerance=Math.max(.16,expected*.075);
-  if(Math.abs(distance-expected)<=tolerance && Math.abs(a.root.position.y-b.root.position.y)<.2){
-   pairs.push({a,b});
-  }
- }
- return pairs;
-}
-function advanceGearTrains(dt){
- const gears=objects.filter(o=>o.type==='gear');
- const adjacency=new Map(gears.map(g=>[g,[]]));
- for(const pair of findGearPairs()){
-  adjacency.get(pair.a)?.push(pair.b);
-  adjacency.get(pair.b)?.push(pair.a);
- }
- const assigned=new Map();
- // A powered gear drives its connected train. Speed is propagated using
- // the tooth-count ratio; every mesh reverses direction.
- for(const source of gears){
-  if(!source.motor||assigned.has(source))continue;
-  const sourceOmega=Math.max(.5,(source.motorTorque||3)*1.15);
-  assigned.set(source,sourceOmega);
-  const queue=[source];
-  while(queue.length){
-   const current=queue.shift(),omega=assigned.get(current);
-   for(const next of adjacency.get(current)||[]){
-    if(assigned.has(next))continue;
-    const currentTeeth=current.root.userData.teeth||12;
-    const nextTeeth=next.root.userData.teeth||12;
-    assigned.set(next,-omega*currentTeeth/nextTeeth);
-    queue.push(next);
-   }
-  }
- }
- // Drive the gear meshes directly. Rapier's contact solver is deliberately
- // not used for gear teeth, so it cannot cancel the rotation or jam the train.
- for(const gear of gears){
-  const omega=assigned.get(gear)||0;
-  gear.root.rotation.y+=omega*dt;
- }
-}
 function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){let desired=gearRadius(item)+gearRadius(o);if(Math.abs(d-desired)<bestD){bestD=Math.abs(d-desired);best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};item.root.rotation.y=o.root.rotation.y+Math.PI/Math.max(6,(o.root.userData.teeth||12))}}else if(d<1.35&&d<bestD){bestD=d;let angle=Math.atan2(dz,dx);best={x:o.root.position.x+Math.cos(angle)*1.0,z:o.root.position.z+Math.sin(angle)*1.0}}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(gridOn&&item.type!=='gear'){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
 
 function setMode(m){
