@@ -860,6 +860,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      const candidates=[{x:c.cx,z:c.cz},...c.items.map(p=>({x:p.x,z:p.z}))];
      let root=null;
      for(const candidate of candidates){
+      if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
       let clear=true;
       for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li])){clear=false;break}
       if(clear){root=candidate;break}
@@ -868,6 +869,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       for(let radius=sampleStep;radius<=maxBranchReach*2&&!root;radius+=sampleStep){
        for(let k=0;k<24;k++){
         const a=k*Math.PI/12,candidate={x:c.cx+Math.cos(a)*radius,z:c.cz+Math.sin(a)*radius};
+        if(c.items.some(p=>Math.hypot(p.x-candidate.x,p.z-candidate.z)>maxBranchReach))continue;
         let clear=true;
         for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li])){clear=false;break}
         if(clear){root=candidate;break}
