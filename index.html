@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.15</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.16</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -846,7 +846,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     // Build a shared support network, not a star of independent limbs.
     // Contacts attach to any nearby point on an already-built branch.
     const raw=[...supportCells.values()];
-    const mergeRadius=Math.max(sampleStep*2.4,nozzle*10);
+    const mergeRadius=Math.max(10,sampleStep*4.8,nozzle*30);
     const mergeBins=new Map(),targets=[];
     const gridKey=(x,z,size)=>Math.floor(x/size)+','+Math.floor(z/size);
     for(const p of raw){
@@ -855,7 +855,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
       const list=mergeBins.get((gx+ox)+','+(gz+oz));if(!list)continue;
       for(const n of list){
-       if(Math.abs(n.top-p.top)>Math.max(8,Math.ceil(2/layerH)))continue;
+       if(Math.abs(n.top-p.top)>Math.max(18,Math.ceil(5/layerH)))continue;
        const d=Math.hypot(n.x-p.x,n.z-p.z);
        if(d<best){found=n;best=d;}
       }
@@ -872,7 +872,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     }
     // Cluster contacts broadly enough to share a trunk, but keep distant
     // overhangs independent so branches never have to cross the whole part.
-    const clusterRadius=Math.max(48,Math.min(72,nozzle*150));
+    const clusterRadius=Math.max(32,Math.min(44,nozzle*100));
     const groupBins=new Map(),groups=[];
     for(const t of targets){
      const gx=Math.floor(t.x/clusterRadius),gz=Math.floor(t.z/clusterRadius);
@@ -894,9 +894,9 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      group.cz+=(t.z-group.cz)/group.count;
     }
     const layerDisks=Array.from({length:layers.length},()=>[]);
-    const trunkRadius=Math.max(nozzle*2.0,.95);
-    const branchRadius=Math.max(nozzle*1.45,.72);
-    const tipRadius=Math.max(nozzle*1.02,.52);
+    const trunkRadius=Math.max(nozzle*3.0,1.25);
+    const branchRadius=Math.max(nozzle*2.6,1.05);
+    const tipRadius=Math.max(nozzle*2.0,.82);
     const parentCell=Math.max(7,nozzle*18);
     const maxBranchReach=Math.max(48,Math.min(76,nozzle*180));
     const parentBins=new Map();
@@ -1263,7 +1263,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v1.0.15';
- versionButton.title='MECH LAB release v1.0.15';
+ versionButton.textContent='v1.0.16';
+ versionButton.title='MECH LAB release v1.0.16';
 }
 </script></body></html>
