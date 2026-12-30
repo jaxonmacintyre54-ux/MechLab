@@ -24,6 +24,54 @@ input[type=range]{width:100%;accent-color:var(--cyan)}.tip,.empty{font-size:10px
 #selection svg{width:42px;height:36px;vertical-align:middle;margin-right:6px}
 @media(max-width:850px){.layout{grid-template-columns:150px 1fr}.right{display:none}.right.open{display:block;position:absolute;right:7px;bottom:45px;z-index:6;width:min(275px,72vw);max-height:52vh;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 35px #0009;background:#17222cf5;padding:12px}.panelBtn{display:block}.part svg{width:42px;height:35px}.actions button{padding:7px 8px}}
 @media(max-width:560px){.app{grid-template-rows:52px 1fr}.logo{font-size:13px}.sub{display:none}.actions{gap:3px;max-width:76vw}.actions button{padding:7px 6px;font-size:8px}.layout{grid-template-columns:108px 1fr}aside{padding:6px}#parts{gap:5px}.part{padding:5px 2px}.part b{font-size:9px}.part small{font-size:8px}.part svg{width:34px;height:30px}.section{font-size:9px}.help{font-size:9px;bottom:7px}.hud{top:7px;left:7px}.chip{font-size:9px;padding:5px}}
+
+/* Blender-inspired workspace and compact property editor */
+:root{--bg:#202020;--panel:#2b2b2b;--panel2:#383838;--line:#454545;--text:#e6e6e6;--muted:#a5a5a5;--cyan:#e58b32;--orange:#f08a24}
+body{font-family:Inter,Roboto,"Segoe UI",sans-serif;background:#1e1e1e;color:#e5e5e5}
+.app{grid-template-rows:48px 1fr}
+header{background:#292929;border-bottom:1px solid #111;padding:0 12px;gap:12px}
+.logo{font-size:14px;letter-spacing:1.4px}.logo span{color:#f19a43}
+.sub{color:#aaa;letter-spacing:1px}
+.layout{grid-template-columns:232px minmax(0,1fr) 286px}
+aside{background:#2b2b2b;padding:10px;border-color:#171717}
+aside.right{background:#303030;border-left:1px solid #171717;padding:10px}
+.stage{background:#171717}
+button{background:#3a3a3a;border:1px solid #505050;border-radius:3px;color:#e5e5e5;padding:7px 9px;font-weight:650}
+button:hover{border-color:#f39a42;background:#484848}
+button.active{background:#55402d;border-color:#f19a43;color:#fff}
+button.primary{background:#e58b32;border-color:#e58b32;color:#181818}
+.actions button{border-radius:3px;padding:7px 9px}
+.section{color:#d0d0d0;letter-spacing:1px;border-bottom:1px solid #4b4b4b;padding:0 0 7px;margin:4px 0 10px}
+.part{background:#343434;border:1px solid #4a4a4a;border-radius:3px;padding:8px 4px}
+.part:hover{background:#454545;border-color:#e58b32}
+.part svg{width:48px;height:40px}
+.part b{font-size:10px;font-weight:650}
+.part small,.mini,.tip,.empty{color:#aaa}
+.stat{background:#353535;border:1px solid #4a4a4a;border-radius:3px}
+.row{color:#d1d1d1;font-size:11px;margin:8px 0}
+input[type=range],.inspector-input{accent-color:#e58b32}
+input[type=color]{width:38px;height:25px;background:#333;border:1px solid #555;border-radius:2px}
+.part-search{background:#202020;border:1px solid #555;border-radius:3px}
+.category-row button,.layer-list button{border-radius:3px}
+.chip{background:#303030dd;border:1px solid #555;border-radius:3px}
+.help{background:#292929e8;border:1px solid #555;border-radius:3px}
+.toast{background:#49331f;border:1px solid #d98532;color:#fff;border-radius:3px}
+.inspector-group{border:1px solid #494949;background:#333;margin:0 0 6px;border-radius:3px;overflow:hidden}
+.inspector-group>summary,.feature-panel>summary{list-style:none;cursor:pointer;padding:9px 10px;background:#3b3b3b;color:#e7e7e7;font-size:10px;font-weight:800;letter-spacing:.8px;user-select:none}
+.inspector-group>summary::-webkit-details-marker,.feature-panel>summary::-webkit-details-marker{display:none}
+.inspector-group>summary:before,.feature-panel>summary:before{content:"▸";display:inline-block;width:15px;color:#e99a4c}
+.inspector-group[open]>summary:before,.feature-panel[open]>summary:before{content:"▾"}
+.inspector-group>summary:hover,.feature-panel>summary:hover{background:#464646}
+.inspector-group>*:not(summary){margin-left:10px;margin-right:10px}
+.inspector-group>.row:first-of-type{margin-top:12px}
+.inspector-group>.toolrow:last-child{margin-bottom:10px}
+.feature-panel{border:1px solid #505050;background:#292929;border-radius:3px;margin:8px 0;padding:0 8px 5px}
+.feature-panel>summary{margin:0 -8px 8px;background:#444}
+.feature-panel .row{margin:7px 0}
+.inspector-group .section{display:none}
+#selection .mini{line-height:1.5}
+@media(max-width:850px){.layout{grid-template-columns:150px 1fr}.right.open{background:#303030f7;border:1px solid #555;border-radius:4px;width:min(310px,78vw);max-height:72vh}}
+@media(max-width:560px){.layout{grid-template-columns:108px 1fr}.app{grid-template-rows:48px 1fr}.actions button{font-size:8px;padding:6px}.right.open{width:min(300px,84vw);max-height:76vh}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
@@ -242,6 +290,14 @@ function updateUI(){
  ${featureMarkup}
  ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="20" step="0.5" value="${selected.motorTorque||3}"><div class="row"><span>Maximum RPM</span><b id="maxRPMValue">${selected.maxRPM??360}</b></div><input id="maxRPMInput" class="inspector-input" type="range" min="0" max="1200" step="10" value="${selected.maxRPM??360}"><div class="mini">Set 0 RPM limit for unlimited speed.</div><div class="row"><span>Reverse direction</span><input id="motorReverse" type="checkbox" ${selected.motorDirection===-1?'checked':''}></div><div class="mini">Enable this drive before PLAY. Torque and direction act on the part axle.</div>`:''}
  <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
+ // Turn long property lists into compact, collapsible Blender-style panels.
+ const propertyNodes=[...s.children];let propertyPanel=null,groupIndex=0;
+ for(const node of propertyNodes){
+  if(node.classList.contains('section')){
+   const heading=node.textContent.trim();propertyPanel=document.createElement('details');propertyPanel.className='inspector-group';propertyPanel.open=groupIndex===0||heading==='COMPONENT-SPECIFIC TUNING';groupIndex++;
+   const summary=document.createElement('summary');summary.textContent=heading;s.insertBefore(propertyPanel,node);propertyPanel.appendChild(summary);node.remove();
+  }else if(propertyPanel){propertyPanel.appendChild(node)}
+ }
  if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,null,n,1);visual.userData.gearVisual=true;selected.root.userData.toothLength=1;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  s.querySelectorAll('[data-feature]').forEach(input=>{const key=input.dataset.feature,spec=(partFeatureDefs[selected.type]||[]).find(f=>f[0]===key),value=document.getElementById('featureValue_'+key);input.oninput=e=>{selected.features[key]=+e.target.value;if(value)value.textContent=Number(e.target.value).toFixed(spec[4]<1?2:1)+' '+spec[2];applyPartFeatures(selected);if(selected.type==='gear')rebuildGearVisual(selected);drawOnce()};input.onchange=()=>{rebuildPhysics();pushHistory()}});
  document.getElementById('massInput').oninput=e=>{selected.mass=+e.target.value;document.getElementById('massValue').textContent=selected.mass.toFixed(2)+' kg'};document.getElementById('massInput').onchange=()=>{rebuildPhysics();pushHistory()};document.getElementById('frictionInput').oninput=e=>{selected.friction=+e.target.value;document.getElementById('frictionValue').textContent=selected.friction.toFixed(2)};document.getElementById('frictionInput').onchange=()=>{rebuildPhysics();pushHistory()};
