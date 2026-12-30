@@ -830,30 +830,93 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     }
     if(li%12===0){onProgress(Math.round((li+1)/layers.length*100));await new Promise(resolve=>setTimeout(resolve,0))}
    }
-   const addSupportColumn=(x,z,start,top)=>{
-    for(let li=start;li<top;li++){
-     // Never extrude through model material. The start is above the highest
-     // lower layer containing this XY location.
-     if(regionContains({x,z},solidPolys[li]))continue;
-     if(supportMode==='tree'){
-      const u=top>start?(li-start)/(top-start):1;
-      const radius=nozzle*(.95+.35*u);
-      const pts=[];
-      for(let k=0;k<8;k++){const a=k*Math.PI/4;pts.push({x:x+Math.cos(a)*radius,z:z+Math.sin(a)*radius})}
-      pts.push({...pts[0]});
-      layers[li].paths.push({kind:'support',pts});
-     }else{
-      const h=nozzle*.95;
-      const pts=[{x:x-h,z:z-h},{x:x+h,z:z-h},{x:x+h,z:z+h},{x:x-h,z:z+h}];
+   const addSupportRing=(li,x,z,r)=>{
+    const pts=[];
+    for(let k=0;k<10;k++){const a=k*Math.PI*2/10;pts.push({x:x+Math.cos(a)*r,z:z+Math.sin(a)*r})}
+    pts.push({...pts[0]});
+    layers[li].paths.push({kind:'support',pts});
+   };
+   if(supportMode==='tree'){
+    // Cluster nearby overhang contacts into shared trees. Each tree grows one
+    // substantial trunk upward, then branches gradually diverge to their own
+    // contact points. This replaces isolated vertical posts.
+    const contacts=[...supportCells.values()],clusters=[];
+    const mergeRadius=Math.max(16,nozzle*34);
+    for(const p of contacts){
+     let best=null,bd=Infinity;
+     for(const c of clusters){
+      const d=Math.hypot(p.x-c.cx,p.z-c.cz);
+      if(d<mergeRadius&&d<bd){best=c;bd=d}
+     }
+     if(!best){best={cx:p.x,cz:p.z,items:[]};clusters.push(best)}
+     best.items.push(p);
+     best.cx=best.items.reduce((v,q)=>v+q.x,0)/best.items.length;
+     best.cz=best.items.reduce((v,q)=>v+q.z,0)/best.items.length;
+    }
+    for(const c of clusters){
+     // Choose a clear trunk position near the cluster centre. If the centre
+     // lies inside the model at any lower layer, shift toward the nearest
+     // contact until a safe vertical route is found.
+     const candidates=[{x:c.cx,z:c.cz},...c.items.map(p=>({x:p.x,z:p.z}))];
+     let root=null;
+     for(const candidate of candidates){
+      let clear=true;
+      for(let li=0;li<layers.length;li++){
+       if(regionContains(candidate,solidPolys[li])){clear=false;break}
+      }
+      if(clear){root=candidate;break}
+     }
+     if(!root){
+      // Find a safe point just outside the cluster's footprint.
+      for(let radius=sampleStep;radius<=mergeRadius*2&&!root;radius+=sampleStep){
+       for(let k=0;k<16;k++){
+        const a=k*Math.PI/8,candidate={x:c.cx+Math.cos(a)*radius,z:c.cz+Math.sin(a)*radius};
+        let clear=true;
+        for(let li=0;li<layers.length;li++)if(regionContains(candidate,solidPolys[li])){clear=false;break}
+        if(clear){root=candidate;break}
+       }
+      }
+     }
+     if(!root)continue;
+     const top=Math.max(...c.items.map(p=>p.top));
+     const lowest=Math.min(...c.items.map(p=>p.top));
+     const trunkRadius=nozzle*2.15;
+     // A wider shared trunk is printed once for the whole group.
+     for(let li=0;li<top;li++){
+      if(!regionContains(root,solidPolys[li]))addSupportRing(li,root.x,root.z,trunkRadius);
+     }
+     // Branches rise out of the trunk and merge into it gradually. Branch
+     // radii increase toward their contact ends so the junction is substantial.
+     for(const p of c.items){
+      const distance=Math.hypot(p.x-root.x,p.z-root.z);
+      const branchAngle=Math.max(1,Math.tan(overhang*Math.PI/180));
+      const branchRise=Math.max(2,Math.ceil(distance/branchAngle/layerH));
+      const mergeLayer=Math.max(0,p.top-branchRise);
+      const branchRadius=nozzle*1.35;
+      for(let li=mergeLayer;li<=p.top;li++){
+       const u=p.top===mergeLayer?1:(li-mergeLayer)/(p.top-mergeLayer);
+       const x=root.x+(p.x-root.x)*u,z=root.z+(p.z-root.z)*u;
+       if(li<p.top&&regionContains({x,z},solidPolys[li]))continue;
+       const r=branchRadius+(nozzle*1.0)*u;
+       // Overlap the branch with the trunk near the junction so the tree is
+       // physically connected instead of merely pointing toward the trunk.
+       if(distance>nozzle*1.5||li>=mergeLayer)addSupportRing(li,x,z,r);
+      }
+     }
+    }
+   }else{
+    // Block supports remain independent, broad square columns.
+    for(const c of supportCells.values()){
+     let last=-1;
+     for(let li=0;li<c.top;li++)if(regionContains({x:c.x,z:c.z},solidPolys[li]))last=li;
+     const start=last+1,h=nozzle*1.15;
+     for(let li=start;li<c.top;li++){
+      if(regionContains({x:c.x,z:c.z},solidPolys[li]))continue;
+      const pts=[{x:c.x-h,z:c.z-h},{x:c.x+h,z:c.z-h},{x:c.x+h,z:c.z+h},{x:c.x-h,z:c.z+h}];
       pts.push({...pts[0]});
       layers[li].paths.push({kind:'support',pts});
      }
     }
-   };
-   for(const c of supportCells.values()){
-    let last=-1;
-    for(let li=0;li<c.top;li++)if(regionContains({x:c.x,z:c.z},solidPolys[li]))last=li;
-    addSupportColumn(c.x,c.z,last+1,c.top);
    }
   }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
