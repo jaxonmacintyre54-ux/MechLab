@@ -103,14 +103,26 @@ function createPhysicsBody(item){
  const {root,type}=item,p=root.position;
  const fixed=['platform','belt','chain','bearing','rack'].includes(type);
  const desc=(fixed?RAPIER.RigidBodyDesc.fixed():RAPIER.RigidBodyDesc.dynamic())
-  .setTranslation(p.x,.12,p.z).setLinearDamping(.35).setAngularDamping(.22).setCanSleep(false);
+  .setTranslation(p.x,.12,p.z)
+  .setRotation({x:0,y:Math.sin(root.rotation.y/2),z:0,w:Math.cos(root.rotation.y/2)})
+  .setLinearDamping(.08).setAngularDamping(.06).setCanSleep(false);
  const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
  const addCollider=(desc)=>{const c=physicsWorld.createCollider(desc,body);item.colliders.push(c);return c};
  if(type==='gear'){
-  // A sensor supplies realistic rotational inertia without tooth contacts
-  // fighting the ratio constraint and locking the gears.
-  const radius=(root.userData.teeth||12)*.06;
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.72)).setSensor(true).setMass(1.1));
+  // The hub is a non-contacting sensor. Individual tooth colliders below
+  // are the only surfaces that can transmit torque between meshing gears.
+  const teeth=root.userData.teeth||12,radius=teeth*.06;
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.68)).setSensor(true).setMass(1.0));
+  const halfRadial=.045;
+  const halfTangential=Math.max(.025,2*radius*Math.sin(Math.PI/teeth)*.30);
+  for(let i=0;i<teeth;i++){
+   const a=i*Math.PI*2/teeth;
+   const rot=-a/2;
+   addCollider(RAPIER.ColliderDesc.cuboid(halfRadial,.105,halfTangential)
+    .setTranslation(Math.cos(a)*(radius-halfRadial),0,Math.sin(a)*(radius-halfRadial))
+    .setRotation({x:0,y:Math.sin(rot),z:0,w:Math.cos(rot)})
+    .setFriction(.35).setRestitution(.02).setMass(.035));
+  }
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
   const v=sizes[type]||[.4,.2,.4];
@@ -235,11 +247,10 @@ function simulate(dt,t){
  if(!physicsReady||!physicsWorld)return;
  physicsAccumulator=Math.min(physicsAccumulator+dt,.08);const step=1/120;
  while(physicsAccumulator>=step){
-  for(const item of objects){if(item.motor&&item.body&&item.type!=='gear'){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
+  for(const item of objects){if(item.motor&&item.body){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
   physicsWorld.timestep=step;physicsWorld.step();physicsAccumulator-=step;
  }
- advanceGearTrains(dt);
- for(const item of objects){if(!item.body||item.body.isFixed()||item.type==='gear')continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
+ for(const item of objects){if(!item.body||item.body.isFixed())continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
  if(selected?.body){const w=selected.body.angvel();const rpm=Math.round(Math.abs(w.y)*60/(Math.PI*2));const el=document.getElementById('simState');if(el)el.textContent=`RUNNING · ${rpm} RPM`}
 }
 
