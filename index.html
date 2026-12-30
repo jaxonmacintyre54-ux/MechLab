@@ -77,7 +77,7 @@ const mat=(color,metal=.55,rough=.35)=>new THREE.MeshStandardMaterial({color,met
 const metal=mat(0x8fa4b0,.82,.28),dark=mat(0x263640,.75,.4),steel=mat(0xb9c8cf,.85,.22);
 function mesh(geo,material,parent,x=0,y=0,z=0){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function cylinderBetween(parent,a,b,r,material,radial=16){let v=new THREE.Vector3().subVectors(b,a),m=mesh(new THREE.CylinderGeometry(r,r,v.length(),radial),material,parent);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return m}
-function makeGear(root,r=.72,teeth=12){let g=new THREE.Group();root.add(g);g.userData.teeth=teeth;g.userData.radius=r;const gold=mat(palette.gear,.78,.25);mesh(new THREE.CylinderGeometry(r*.78,r*.78,.22,Math.max(32,teeth*4)),gold,g,0,0,0);for(let i=0;i<teeth;i++){let a=i*Math.PI*2/teeth;let tangential=Math.max(.075,2*r*Math.sin(Math.PI/teeth)*.46);let b=mesh(new THREE.BoxGeometry(.13,.22,tangential),gold,g,Math.cos(a)*r,0,Math.sin(a)*r);b.rotation.y=-a}mesh(new THREE.CylinderGeometry(.22,.22,.25,32),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,24),steel,g,0,0,0);return g}
+function makeGear(root,r=.72,teeth=12){let g=new THREE.Group();root.add(g);g.userData.teeth=teeth;g.userData.radius=r;const gold=mat(palette.gear,.78,.25);const pitch=2*Math.PI*r/teeth;mesh(new THREE.CylinderGeometry(r*.82,r*.82,.22,Math.max(48,teeth*6)),gold,g,0,0,0);for(let i=0;i<teeth;i++){let a=i*Math.PI*2/teeth;let width=pitch*.76;let tooth=mesh(new THREE.BoxGeometry(.17,.22,width),gold,g,Math.cos(a)*(r-.015),0,Math.sin(a)*(r-.015));tooth.rotation.y=-a;tooth.geometry.translate(.015,0,0);tooth.castShadow=true}mesh(new THREE.CylinderGeometry(.22,.22,.25,32),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,24),steel,g,0,0,0);return g}
 function createVisual(type){let root=new THREE.Group(),c=mat(palette[type],.65,.32);
  switch(type){
  case'gear':{let g=makeGear(root,.72,12);g.userData.gearVisual=true;break;}
@@ -112,16 +112,20 @@ function createPhysicsBody(item){
   // The hub is a non-contacting sensor. Individual tooth colliders below
   // are the only surfaces that can transmit torque between meshing gears.
   const teeth=root.userData.teeth||12,radius=teeth*.06;
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.68)).setSensor(true).setMass(1.0));
-  const halfRadial=.045;
-  const halfTangential=Math.max(.025,2*radius*Math.sin(Math.PI/teeth)*.30);
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.78)).setSensor(true).setMass(1.0));
+  // Broad, full-face teeth with softened corners. The generous flank width
+  // improves engagement; rounded edges let each tooth roll out of mesh.
+  const pitch=2*Math.PI*radius/teeth;
+  const halfRadial=.075;
+  const halfTangential=pitch*.38;
   for(let i=0;i<teeth;i++){
    const a=i*Math.PI*2/teeth;
    const rot=-a/2;
-   addCollider(RAPIER.ColliderDesc.cuboid(halfRadial,.105,halfTangential)
-    .setTranslation(Math.cos(a)*(radius-halfRadial),0,Math.sin(a)*(radius-halfRadial))
+   const tooth=RAPIER.ColliderDesc.roundCuboid(halfRadial,.105,halfTangential,.018)
+    .setTranslation(Math.cos(a)*(radius-.015),0,Math.sin(a)*(radius-.015))
     .setRotation({x:0,y:Math.sin(rot),z:0,w:Math.cos(rot)})
-    .setFriction(.35).setRestitution(.02).setMass(.035));
+    .setFriction(.12).setRestitution(.04).setMass(.025);
+   addCollider(tooth);
   }
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
@@ -198,7 +202,7 @@ let pinch=0;canvas.addEventListener('touchstart',e=>{if(e.touches.length===2)pin
 stage.addEventListener('dragover',e=>e.preventDefault());stage.addEventListener('drop',e=>{e.preventDefault();let type=e.dataTransfer.getData('part');if(!type)return;let rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);let p=new THREE.Vector3();if(raycaster.ray.intersectPlane(ground,p))addPart(type,p)});
 function simulate(dt,t){
  if(!physicsReady||!physicsWorld)return;
- physicsAccumulator=Math.min(physicsAccumulator+dt,.08);const step=1/120;
+ physicsAccumulator=Math.min(physicsAccumulator+dt,.12);const step=1/240;
  while(physicsAccumulator>=step){
   for(const item of objects){if(item.motor&&item.body){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
   physicsWorld.timestep=step;physicsWorld.step();physicsAccumulator-=step;
