@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="Change the displayed app version">v1.0.0</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.1</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -1160,24 +1160,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v…';
- versionButton.title='Automatically detected from the latest GitHub update';
- const loadBuildVersion=async()=>{
-  try{
-   const response=await fetch('https://api.github.com/repos/jaxonmacintyre54-ux/MechLab/commits/main',{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});
-   if(!response.ok)throw new Error('GitHub version lookup failed');
-   const commit=await response.json();
-   const sha=String(commit.sha||'').slice(0,7);
-   const date=new Date(commit.commit.committer.date||commit.commit.author.date);
-   if(!sha||!Number.isFinite(date.getTime()))throw new Error('Invalid build metadata');
-   const version='v'+date.getUTCFullYear()+'.'+String(date.getUTCMonth()+1).padStart(2,'0')+'.'+String(date.getUTCDate()).padStart(2,'0')+'+'+sha;
-   versionButton.textContent=version;
-   versionButton.title='Latest GitHub commit: '+sha+' · '+date.toUTCString();
-  }catch(error){
-   versionButton.textContent='v1.0.0';
-   versionButton.title='Could not check GitHub for the latest version. Reload to retry.';
-  }
- };
- loadBuildVersion();
+ versionButton.textContent='v1.0.1';
+ versionButton.title='MECH LAB release v1.0.1';
 }
 </script></body></html>
