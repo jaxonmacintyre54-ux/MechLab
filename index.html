@@ -252,6 +252,7 @@ input[type=range]{accent-color:#e58b32}
    <label>Printer profile</label><select id="slicePrinter"><option value="generic">Generic Marlin · 220 × 220 × 220</option><option value="ad5m">Adventurer 5M · experimental generic output</option></select>
    <label>Model scale (scene units → mm)</label><div class="slice-scale-row"><input id="sliceScale" type="number" min="1" max="100" step="1" value="100"><button type="button" id="sliceAutoFit" class="slice-btn">AUTO-FIT BED</button></div><div class="slice-note">Auto-fit scales the model to use up to 180 mm of the printer bed. Adjust the scale manually for a specific real-world size.</div><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
    <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
+   <label>Wall thickness (mm)</label><input id="sliceWallThickness" type="number" min="0.4" max="4" step="0.2" value="1.2"><div class="slice-note">Sets the number of perimeter walls based on nozzle width.</div>
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
    <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style · approximate</option><option value="gyroid">Gyroid-style · approximate</option></select>
    <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree-style branches</option><option value="block">Block / grid supports</option></select>
@@ -347,8 +348,6 @@ function makeInternalGear(root,teeth=24){
  const geo=new THREE.ExtrudeGeometry(shape,{depth:face,steps:1,bevelEnabled:false,curveSegments:2});geo.translate(0,0,-face/2);geo.rotateX(Math.PI/2);
  const g=new THREE.Group();root.add(g);mesh(geo,mat(palette.internalGear,.78,.25),g);g.userData.internalGearVisual=true;g.userData.gearVisual=true;g.userData.pitchRadius=pitchR;return g;
 }
-defs.push(["topSurface","Top Surface","Horizontal face panel · lid or top deck","▱"],["bottomSurface","Bottom Surface","Horizontal face panel · base or underside","▱"],["leftSurface","Left Side","Vertical side wall · left face","▯"],["rightSurface","Right Side","Vertical side wall · right face","▯"],["frontSurface","Front Side","Vertical front wall panel","▯"],["backSurface","Back Side","Vertical rear wall panel","▯"]);
-Object.assign(palette,{topSurface:0x5bbfc8,bottomSurface:0x4b8799,leftSurface:0x7698b4,rightSurface:0x7698b4,frontSurface:0x65a6b2,backSurface:0x65a6b2});
 function createVisual(type){let root=new THREE.Group();root.userData.type=type;let c=mat(palette[type],.65,.32);
  switch(type){
  case'gear':{let g=makeGear(root,.72,12);g.userData.gearVisual=true;break;}
@@ -401,10 +400,7 @@ function createVisual(type){let root=new THREE.Group();root.userData.type=type;l
  case'conveyorRoller':{let r=mesh(new THREE.CylinderGeometry(.38,.38,1.3,40),c,root);r.rotation.z=Math.PI/2;for(let x of [-.72,.72])cylinderBetween(root,new THREE.Vector3(x-.08,0,0),new THREE.Vector3(x+.08,0,0),.1,steel,20);break;}
  case'rail':{mesh(new THREE.BoxGeometry(2,.18,.38),dark,root);mesh(new THREE.BoxGeometry(2,.12,.12),steel,root,0,.14,0);mesh(new THREE.BoxGeometry(2,.08,.07),c,root,0,.24,0);break;}
  case'frameBeam':{mesh(new THREE.BoxGeometry(1.8,.72,.18),c,root);mesh(new THREE.BoxGeometry(1.8,.18,.32),steel,root,0,.28,0);mesh(new THREE.BoxGeometry(1.8,.18,.32),steel,root,0,-.28,0);break;}
- case'topSurface':case'bottomSurface':mesh(new THREE.BoxGeometry(2,.08,1.6),c,root);break;
- case'leftSurface':case'rightSurface':mesh(new THREE.BoxGeometry(.08,1.6,1.6),c,root);break;
- case'frontSurface':case'backSurface':mesh(new THREE.BoxGeometry(2,1.6,.08),c,root);break;
- case'bracket':{mesh(new THREE.BoxGeometry(.9,.15,.2),c,root,0,-.33,0);mesh(new THREE.BoxGeometry(.15,.75,.2),c,root,-.38,.02,0);for(let x of [-.62,-.15])mesh(new THREE.CylinderGeometry(.06,.06,.22,12),dark,root,x,-.32,0);break;}
+  case'bracket':{mesh(new THREE.BoxGeometry(.9,.15,.2),c,root,0,-.33,0);mesh(new THREE.BoxGeometry(.15,.75,.2),c,root,-.38,.02,0);for(let x of [-.62,-.15])mesh(new THREE.CylinderGeometry(.06,.06,.22,12),dark,root,x,-.32,0);break;}
  case'bolt':{cylinderBetween(root,new THREE.Vector3(0,-.55,0),new THREE.Vector3(0,.35,0),.075,steel,20);mesh(new THREE.CylinderGeometry(.17,.17,.16,6),c,root,0,.45,0);break;}
  case'nut':{mesh(new THREE.CylinderGeometry(.23,.23,.18,6),c,root);mesh(new THREE.CylinderGeometry(.12,.12,.2,24),dark,root);break;}
  case'washer':{mesh(new THREE.TorusGeometry(.2,.07,10,32),steel,root);break;}
@@ -712,9 +708,9 @@ function autoFitSliceScale(){
 async function sliceMeshToLayers(onProgress=()=>{}){
  if(!objects.length)throw Error('Add parts before slicing.');
  if(mode==='play')throw Error('Stop the physics simulation before slicing.');
- const unitScale=+document.getElementById('sliceScale').value,layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
+ const unitScale=+document.getElementById('sliceScale').value,layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,wallThickness=+document.getElementById('sliceWallThickness').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
  const pattern=document.getElementById('sliceInfillPattern').value,supportMode=document.getElementById('sliceSupport').value,overhang=+document.getElementById('sliceOverhang').value;
- if(!(unitScale>=1&&unitScale<=100&&layerH>=.08&&layerH<=.32&&nozzle>=.2&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
+ if(!(unitScale>=1&&unitScale<=100&&layerH>=.08&&layerH<=.32&&nozzle>=.2&&nozzle<=1.2&&wallThickness>=.4&&wallThickness<=4&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
  group.updateMatrixWorld(true);
  const tris=[];let minY=Infinity,maxY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
  group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m).multiplyScalar(unitScale);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}const low=Math.min(v[0].y,v[1].y,v[2].y),high=Math.max(v[0].y,v[1].y,v[2].y);tris.push({v,low,high})}});
@@ -733,7 +729,17 @@ async function sliceMeshToLayers(onProgress=()=>{}){
   const key=p=>Math.round(p.x/tol)+','+Math.round(p.z/tol),ends=new Map();segments.forEach((seg,i)=>seg.forEach((p,e)=>{const k=key(p);if(!ends.has(k))ends.set(k,[]);ends.get(k).push([i,e])}));
   const used=new Set(),polys=[];
   for(let si=0;si<segments.length;si++){if(used.has(si))continue;used.add(si);let line=[segments[si][0],segments[si][1]],cur=segments[si][1],guard=0;while(guard++<segments.length+5){const opts=ends.get(key(cur))||[];const next=opts.find(([id])=>!used.has(id));if(!next)break;const [id,e]=next;used.add(id);const p=segments[id][1-e];line.push(p);cur=p;if(key(cur)===key(line[0]))break}if(line.length>=4&&key(line[0])===key(line[line.length-1])){line.pop();polys.push(line)}}
-  const paths=[];for(const poly of polys)paths.push({kind:'wall',pts:poly});
+  const paths=[];
+  const wallCount=Math.max(1,Math.ceil(wallThickness/nozzle));
+  const insetPolygon=(poly,dist)=>{
+   let area=0;for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length];area+=a.x*b.z-b.x*a.z}
+   const sign=area>=0?1:-1,lines=[];
+   for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1,nx=-dz/len*sign,nz=dx/len*sign;lines.push({x:a.x+nx*dist,z:a.z+nz*dist,dx,dz})}
+   const out=[];for(let k=0;k<poly.length;k++){const p=lines[(k+lines.length-1)%lines.length],q=lines[k],cross=p.dx*q.dz-p.dz*q.dx;if(Math.abs(cross)<1e-8)return null;const t=((q.x-p.x)*q.dz-(q.z-p.z)*q.dx)/cross;out.push({x:p.x+p.dx*t,z:p.z+p.dz*t})}
+   if(out.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.z)))return null;
+   return out;
+  };
+  for(const poly of polys)for(let wi=0;wi<wallCount;wi++){const inset=insetPolygon(poly,nozzle*(wi+.5));if(!inset||inset.length<3)break;paths.push({kind:'wall',pts:inset})}
   if(infillPct>0&&polys.length){
    const gap=Math.max(nozzle*1.15,nozzle*100/infillPct);
    let angles=pattern==='grid'?[0,Math.PI/2]:pattern==='triangles'?[0,Math.PI/3,2*Math.PI/3]:pattern==='honeycomb'?[0,Math.PI/3,2*Math.PI/3]:pattern==='gyroid'?[Math.PI/4,-Math.PI/4]:[li%2?Math.PI/2:0];
