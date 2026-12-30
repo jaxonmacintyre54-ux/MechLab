@@ -712,7 +712,29 @@ function sliceMeshToLayers(){
   const used=new Set(),polys=[];
   for(let si=0;si<segments.length;si++){if(used.has(si))continue;used.add(si);let line=[segments[si][0],segments[si][1]],cur=segments[si][1],guard=0;while(guard++<segments.length+5){const opts=ends.get(key(cur))||[];const next=opts.find(([id])=>!used.has(id));if(!next)break;const [id,e]=next;used.add(id);const p=segments[id][1-e];line.push(p);cur=p;if(key(cur)===key(line[0]))break}if(line.length>=4&&key(line[0])===key(line[line.length-1])){line.pop();polys.push(line)}}
   const paths=[];for(const poly of polys)paths.push({kind:'wall',pts:poly});
-  if(infillPct>0){const gap=Math.max(nozzle, nozzle*100/infillPct),x0=minX-nozzle,x1=maxX+nozzle;for(let x=x0;x<=x1;x+=gap){const zs=[];for(const poly of polys)for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length];if((a.x<=x&&b.x>x)||(b.x<=x&&a.x>x))zs.push(a.z+(b.z-a.z)*(x-a.x)/(b.x-a.x))}zs.sort((a,b)=>a-b);for(let j=0;j+1<zs.length;j+=2)if(zs[j+1]-zs[j]>nozzle*1.5)paths.push({kind:'infill',pts:[{x,z:zs[j]},{x,z:zs[j+1]}]})}}
+  if(infillPct>0&&polys.length){
+   const gap=Math.max(nozzle*1.15,nozzle*100/infillPct);
+   const horizontal=(li%2)===1;
+   const lo=horizontal?minZ:minX,hi=horizontal?maxZ:maxX;
+   for(let scan=lo+gap*.5;scan<hi;scan+=gap){
+    const hits=[];
+    for(const poly of polys)for(let j=0;j<poly.length;j++){
+     const a=poly[j],b=poly[(j+1)%poly.length];
+     const av=horizontal?a.z:a.x,bv=horizontal?b.z:b.x;
+     if((av<=scan&&bv>scan)||(bv<=scan&&av>scan)){
+      const t=(scan-av)/(bv-av);
+      hits.push(horizontal?a.x+(b.x-a.x)*t:a.z+(b.z-a.z)*t);
+     }
+    }
+    hits.sort((a,b)=>a-b);
+    for(let j=0;j+1<hits.length;j+=2){
+     if(hits[j+1]-hits[j]<nozzle*1.5)continue;
+     const pts=horizontal?[{x:hits[j],z:scan},{x:hits[j+1],z:scan}]:[{x:scan,z:hits[j]},{x:scan,z:hits[j+1]}];
+     if(li%2===1)pts.reverse();
+     paths.push({kind:'infill',pts});
+    }
+   }
+  }
   layers.push({y,paths});
  }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
@@ -723,7 +745,7 @@ function sliceMeshToLayers(){
  gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
  return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH};
 }
-function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;ctx.lineWidth=1.5;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#42d9e6';ctx.stroke()}document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm';}
+function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.lineWidth=p.kind==='wall'?2.2:2.0;ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#38e8ff';ctx.stroke()}const infillCount=L.paths.filter(p=>p.kind==='infill').length;document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm · '+infillCount+' infill lines';}
 let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null;
 function drawSlice3DPreview(){
  const canvas=document.getElementById('slice3DCanvas');if(!canvas)return;
