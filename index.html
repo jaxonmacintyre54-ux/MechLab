@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.6</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.7</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -943,6 +943,34 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       }
      }
     }
+    // Branch attraction: when two separate branch sections pass close
+    // enough on the same layer, grow a curved connector between them. This
+    // makes neighboring limbs seek one another and fuse into a shared branch
+    // instead of continuing as isolated poles.
+    const mergeGap=Math.max(4.5,Math.min(8,nozzle*16));
+    for(let li=0;li<disks.length;li++){
+     const layerDisks=disks[li],pairs=[];
+     for(let a=0;a<layerDisks.length;a++)for(let b=a+1;b<layerDisks.length;b++){
+      const p=layerDisks[a],q=layerDisks[b];
+      const d=Math.hypot(q.x-p.x,q.z-p.z);
+      const gap=d-p.r-q.r;
+      if(gap>.35&&gap<=mergeGap)pairs.push({a,b,p,q,gap,d});
+     }
+     pairs.sort((a,b)=>a.gap-b.gap);
+     const used=new Set(),connectors=[];
+     for(const pair of pairs){
+      if(used.has(pair.a)||used.has(pair.b))continue;
+      used.add(pair.a);used.add(pair.b);
+      const {p,q,d}=pair,steps=Math.max(2,Math.ceil(d/Math.max(.65,nozzle*.8)));
+      for(let k=1;k<steps;k++){
+       const u=k/steps,x=p.x+(q.x-p.x)*u,z=p.z+(q.z-p.z)*u;
+       const r=Math.min(p.r,q.r)*(.92+.08*Math.sin(Math.PI*u));
+       if(regionContains({x,z},solidPolys[li]))continue;
+       connectors.push({x,z,r});
+      }
+     }
+     if(connectors.length)layerDisks.push(...connectors);
+    }
     // Raster union: adjacent support disks become one region. Extract only
     // exposed cell edges, so internal circles and overlapping walls disappear.
     const cell=Math.max(.35,Math.min(.8,nozzle*.55)),key=(x,z)=>x+','+z;
@@ -1179,7 +1207,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v1.0.6';
- versionButton.title='MECH LAB release v1.0.6';
+ versionButton.textContent='v1.0.7';
+ versionButton.title='MECH LAB release v1.0.7';
 }
 </script></body></html>
