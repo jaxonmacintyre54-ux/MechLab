@@ -162,6 +162,28 @@ input[type=range]{accent-color:#e58b32}
  aside.right{background:#292929;border:1px solid #111}
 }
 
+
+/* Higher-quality mechanical part library thumbnails */
+#parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.part{
+ min-height:88px;gap:4px;padding:6px 4px 7px;
+ background:linear-gradient(145deg,#3c3c3c 0%,#303030 58%,#282828 100%);
+ border:1px solid #171717;box-shadow:inset 0 1px 0 #555,0 1px 2px #0008;
+ align-items:stretch;cursor:grab;transition:background .12s,border-color .12s,transform .12s
+}
+.part:hover{background:linear-gradient(145deg,#4b4034,#34302b);border-color:#d98232;transform:translateY(-1px)}
+.part:active{cursor:grabbing;transform:translateY(0)}
+.part .part-icon{display:block;width:100%;height:52px;max-width:76px;margin:0 auto 2px;overflow:visible}
+.part b{font-size:10px;font-weight:700;line-height:1.15;text-align:center;color:#eee}
+.part small{font-size:8px;line-height:1.2;text-align:center;color:#aaa;min-height:10px}
+@media(max-width:560px){
+ #parts{gap:4px}
+ .part{min-height:77px;padding:4px 2px 5px}
+ .part .part-icon{height:43px;max-width:65px}
+ .part b{font-size:9px}
+ .part small{font-size:7px}
+}
+
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
@@ -186,7 +208,21 @@ import * as THREE from 'three';
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm';
 const defs=[['gear','Gear','Toothed wheel','⚙'],['lever','Lever','Pivoting arm','↗'],['piston','Piston','Linear actuator','⇅'],['hinge','Hinge','Rotating joint','◒'],['belt','Belt','Pulley connection','∞'],['chain','Chain','Linked drive','⛓'],['spring','Spring','Elastic element','〰'],['wheel','Wheel','Rolling wheel','◉'],['shaft','Shaft','Rotating axle','━'],['slider','Slider','Linear guide','↔'],['crank','Crank','Rotary linkage','⤾'],['platform','Platform','Support frame','▰'],['pulley','Pulley','Belt wheel','◉'],['bearing','Bearing','Shaft support','⊙'],['motor','Motor','Powered drive','⚡'],['rack','Rack','Linear gear','▤'],['flywheel','Flywheel','Stores rotational energy','◉'],['fan','Fan','Powered air rotor','✣'],['propeller','Propeller','Two-blade rotor','✦'],['cam','Cam','Eccentric rotary driver','◒']];
 const palette={gear:0xe9ae48,lever:0x54c7dc,piston:0xa8bbc8,hinge:0xb18be8,belt:0xe18a59,chain:0xb7c8d0,spring:0x78dba0,wheel:0xe5a85a,shaft:0x89a7b9,slider:0x69c5bb,crank:0xe58d9d,platform:0x637b8c,pulley:0xd4a45e,bearing:0x94a8b7,motor:0x54c9b8,rack:0x8c9bdd,flywheel:0x9db4c3,fan:0x65cde0,propeller:0xe6b56b,cam:0xb38bd8};
-const icon=(t)=>{let c='#'+palette[t].toString(16).padStart(6,'0');let s={gear:`<circle cx="32" cy="22" r="13" fill="none" stroke="${c}" stroke-width="5" stroke-dasharray="5 2"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,lever:`<path d="M13 32L48 10M32 24v13" stroke="${c}" stroke-width="7" stroke-linecap="round"/>`,piston:`<rect x="18" y="7" width="28" height="11" rx="3" fill="${c}"/><path d="M32 18v17" stroke="#ddd" stroke-width="5"/><rect x="20" y="34" width="24" height="7" fill="${c}"/>`,hinge:`<path d="M13 8v28h36V8M31 8v28" fill="none" stroke="${c}" stroke-width="5"/>`,belt:`<ellipse cx="19" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/><ellipse cx="45" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/>`,chain:`<path d="M12 22c0-7 10-7 10 0s10 7 10 0 10-7 10 0 10 7 10 0" fill="none" stroke="${c}" stroke-width="4"/>`,spring:`<path d="M10 22h7l5-10 7 20 7-20 7 20 5-10h6" fill="none" stroke="${c}" stroke-width="4"/>`,wheel:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,shaft:`<path d="M8 22h48" stroke="${c}" stroke-width="7"/>`,slider:`<path d="M8 22h48" stroke="${c}" stroke-width="4"/><rect x="25" y="12" width="14" height="20" rx="3" fill="${c}"/>`,crank:`<circle cx="22" cy="28" r="5" fill="${c}"/><path d="M22 28L42 10" stroke="${c}" stroke-width="6"/>`,platform:`<path d="M8 30h48v8H8zM14 30V15h36v15" fill="none" stroke="${c}" stroke-width="4"/>`,pulley:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="5" fill="${c}"/>`,bearing:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="7" fill="none" stroke="${c}" stroke-width="4"/>`,motor:`<rect x="13" y="10" width="38" height="25" rx="5" fill="none" stroke="${c}" stroke-width="5"/><path d="M32 10V4M32 35v6M51 22h7" stroke="${c}" stroke-width="4"/>`,rack:`<path d="M7 29h50v8H7z" fill="${c}"/><path d="M12 29l4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9" fill="none" stroke="${c}" stroke-width="3"/>`,flywheel:`<circle cx="32" cy="22" r="18" fill="none" stroke="${c}" stroke-width="5"/><circle cx="32" cy="22" r="5" fill="${c}"/><path d="M32 5v12m0 10v13M15 22h12m10 0h12" stroke="${c}" stroke-width="3"/>`,fan:`<circle cx="32" cy="22" r="5" fill="${c}"/><path d="M32 17Q12 4 17 19Q22 24 32 22M37 22Q50 5 53 18Q49 25 32 22M32 27Q49 41 38 42Q29 40 32 22" fill="${c}"/>`,propeller:`<circle cx="32" cy="22" r="5" fill="${c}"/><path d="M30 19Q8 0 12 15Q19 25 34 24M34 24Q59 18 53 8Q43 3 31 20" fill="${c}"/>`,cam:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="39" cy="16" r="7" fill="${c}"/>`};return `<svg viewBox="0 0 64 44">${s[t]}</svg>`};
+const icon=(t)=>{let c='#'+palette[t].toString(16).padStart(6,'0');let s={gear:`<circle cx="32" cy="22" r="13" fill="none" stroke="${c}" stroke-width="5" stroke-dasharray="5 2"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,lever:`<path d="M13 32L48 10M32 24v13" stroke="${c}" stroke-width="7" stroke-linecap="round"/>`,piston:`<rect x="18" y="7" width="28" height="11" rx="3" fill="${c}"/><path d="M32 18v17" stroke="#ddd" stroke-width="5"/><rect x="20" y="34" width="24" height="7" fill="${c}"/>`,hinge:`<path d="M13 8v28h36V8M31 8v28" fill="none" stroke="${c}" stroke-width="5"/>`,belt:`<ellipse cx="19" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/><ellipse cx="45" cy="22" rx="9" ry="13" fill="none" stroke="${c}" stroke-width="4"/>`,chain:`<path d="M12 22c0-7 10-7 10 0s10 7 10 0 10-7 10 0 10 7 10 0" fill="none" stroke="${c}" stroke-width="4"/>`,spring:`<path d="M10 22h7l5-10 7 20 7-20 7 20 5-10h6" fill="none" stroke="${c}" stroke-width="4"/>`,wheel:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,shaft:`<path d="M8 22h48" stroke="${c}" stroke-width="7"/>`,slider:`<path d="M8 22h48" stroke="${c}" stroke-width="4"/><rect x="25" y="12" width="14" height="20" rx="3" fill="${c}"/>`,crank:`<circle cx="22" cy="28" r="5" fill="${c}"/><path d="M22 28L42 10" stroke="${c}" stroke-width="6"/>`,platform:`<path d="M8 30h48v8H8zM14 30V15h36v15" fill="none" stroke="${c}" stroke-width="4"/>`,pulley:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="5" fill="${c}"/>`,bearing:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="32" cy="22" r="7" fill="none" stroke="${c}" stroke-width="4"/>`,motor:`<rect x="13" y="10" width="38" height="25" rx="5" fill="none" stroke="${c}" stroke-width="5"/><path d="M32 10V4M32 35v6M51 22h7" stroke="${c}" stroke-width="4"/>`,rack:`<path d="M7 29h50v8H7z" fill="${c}"/><path d="M12 29l4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9m5 0 4-9 4 9" fill="none" stroke="${c}" stroke-width="3"/>`,flywheel:`<circle cx="32" cy="22" r="18" fill="none" stroke="${c}" stroke-width="5"/><circle cx="32" cy="22" r="5" fill="${c}"/><path d="M32 5v12m0 10v13M15 22h12m10 0h12" stroke="${c}" stroke-width="3"/>`,fan:`<circle cx="32" cy="22" r="5" fill="${c}"/><path d="M32 17Q12 4 17 19Q22 24 32 22M37 22Q50 5 53 18Q49 25 32 22M32 27Q49 41 38 42Q29 40 32 22" fill="${c}"/>`,propeller:`<circle cx="32" cy="22" r="5" fill="${c}"/><path d="M30 19Q8 0 12 15Q19 25 34 24M34 24Q59 18 53 8Q43 3 31 20" fill="${c}"/>`,cam:`<circle cx="32" cy="22" r="16" fill="none" stroke="${c}" stroke-width="6"/><circle cx="39" cy="16" r="7" fill="${c}"/>`};return `<svg class="part-icon" viewBox="0 0 64 52" role="img" aria-hidden="true">
+<defs>
+ <linearGradient id="metal-${t}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".22" stop-color="${c}"/><stop offset=".72" stop-color="${c}"/><stop offset="1" stop-color="#151515"/></linearGradient>
+ <linearGradient id="edge-${t}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".72"/><stop offset=".5" stop-color="${c}"/><stop offset="1" stop-color="#111" stop-opacity=".9"/></linearGradient>
+ <filter id="shadow-${t}" x="-40%" y="-40%" width="180%" height="190%"><feGaussianBlur in="SourceAlpha" stdDeviation="1.8"/><feOffset dy="2"/><feComponentTransfer><feFuncA type="linear" slope=".65"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <pattern id="grid-${t}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" fill="none" stroke="#fff" stroke-opacity=".045" stroke-width=".5"/></pattern>
+</defs>
+<rect x="1" y="1" width="62" height="50" fill="#242424" stroke="#555" stroke-width=".8"/>
+<rect x="1" y="1" width="62" height="50" fill="url(#grid-${t})"/>
+<path d="M3 45H61" stroke="#fff" stroke-opacity=".08"/>
+<g transform="translate(0 4)" filter="url(#shadow-${t})" stroke-linejoin="round" stroke-linecap="round">
+ <g fill="url(#metal-${t})" stroke="url(#edge-${t})" stroke-width="1.2">${s[t]}</g>
+</g>
+<path d="M3 3H61" stroke="#fff" stroke-opacity=".12"/>
+</svg>`};
 const lib=document.getElementById('parts');
 const partCategories={Motion:['gear','wheel','lever','crank','cam','rack','slider'],Power:['motor','shaft','pulley','belt','chain','flywheel','fan','propeller'],Structure:['platform','hinge','bearing','spring','piston']};
 let activeCategory='All',partQuery='';
