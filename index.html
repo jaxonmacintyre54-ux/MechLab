@@ -224,7 +224,7 @@ input[type=range]{accent-color:#e58b32}
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
-<button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">G-CODE · OPEN SLICER</button></div></div>
+<button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
 <button type="button" id="slicerBtn" title="Open the built-in slicer">SLICE</button><button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
 </div><input id="projectFile" type="file" accept=".json,application/json" hidden></header>
 <div class="layout">
@@ -795,15 +795,17 @@ function exportModel(format){
  if(format==='gcode'){
   try{
    const data=new STLExporter().parse(root,{binary:true});
-   const blob=new Blob([data],{type:'model/stl'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download='mechlab-model-for-slicing.stl';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   const blob=new Blob([data],{type:'model/stl'}),url=URL.createObjectURL(blob),filename='mechlab-model-for-slicing.stl',a=document.createElement('a');
+   a.href=url;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+   if(window.__mechLabExportUrl)URL.revokeObjectURL(window.__mechLabExportUrl);window.__mechLabExportUrl=url;
+   let fallback=document.getElementById('modelExportFallback');if(!fallback){fallback=document.createElement('a');fallback.id='modelExportFallback';fallback.style.cssText='position:fixed;z-index:100000;bottom:14px;left:50%;transform:translateX(-50%);background:#243744;color:#fff;border:1px solid #6c9bad;border-radius:8px;padding:12px 16px;font:600 13px system-ui;text-decoration:none;box-shadow:0 4px 24px #0008';document.body.appendChild(fallback)}fallback.href=url;fallback.download=filename;fallback.textContent='TAP TO SAVE STL';fallback.style.display='block';
    window.open('https://stlsite.com/','_blank','noopener');
-   showToast('STL exported · open it in the slicer to create G-code');
+   showToast('STL ready · tap the save link if download is blocked');
   }catch(err){console.error(err);showToast('Could not prepare STL for slicing')}
   return;
  }
  const safeName='mechlab-model';
- const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime}),filename=safeName+'.'+ext,url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);let fallback=document.getElementById('modelExportFallback');if(!fallback){fallback=document.createElement('a');fallback.id='modelExportFallback';fallback.style.cssText='position:fixed;z-index:100000;bottom:14px;left:50%;transform:translateX(-50%);background:#243744;color:#fff;border:1px solid #6c9bad;border-radius:8px;padding:12px 16px;font:600 13px system-ui;text-decoration:none;box-shadow:0 4px 24px #0008';document.body.appendChild(fallback)}fallback.href=url;fallback.download=filename;fallback.textContent='TAP TO SAVE '+ext.toUpperCase();fallback.style.display='block';showToast(ext.toUpperCase()+' ready · tap the save link if download is blocked')};
+ const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime}),filename=safeName+'.'+ext,url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();if(window.__mechLabExportUrl)URL.revokeObjectURL(window.__mechLabExportUrl);window.__mechLabExportUrl=url;let fallback=document.getElementById('modelExportFallback');if(!fallback){fallback=document.createElement('a');fallback.id='modelExportFallback';fallback.style.cssText='position:fixed;z-index:100000;bottom:14px;left:50%;transform:translateX(-50%);background:#243744;color:#fff;border:1px solid #6c9bad;border-radius:8px;padding:12px 16px;font:600 13px system-ui;text-decoration:none;box-shadow:0 4px 24px #0008';document.body.appendChild(fallback)}fallback.href=url;fallback.download=filename;fallback.textContent='TAP TO SAVE '+ext.toUpperCase();fallback.style.display='block';showToast(ext.toUpperCase()+' ready · tap the save link if download is blocked')};
  try{
   if(format==='stl'){const data=new STLExporter().parse(root,{binary:true});finish(data,'model/stl','stl')}
   else if(format==='obj'){const data=new OBJExporter().parse(root);finish(data,'text/plain','obj')}
