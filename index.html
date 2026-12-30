@@ -77,7 +77,7 @@ const mat=(color,metal=.55,rough=.35)=>new THREE.MeshStandardMaterial({color,met
 const metal=mat(0x8fa4b0,.82,.28),dark=mat(0x263640,.75,.4),steel=mat(0xb9c8cf,.85,.22);
 function mesh(geo,material,parent,x=0,y=0,z=0){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function cylinderBetween(parent,a,b,r,material,radial=16){let v=new THREE.Vector3().subVectors(b,a),m=mesh(new THREE.CylinderGeometry(r,r,v.length(),radial),material,parent);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return m}
-function makeGear(root,r=.72,teeth=12){let g=new THREE.Group();root.add(g);g.userData.teeth=teeth;g.userData.radius=r;const gold=mat(palette.gear,.78,.25);mesh(new THREE.CylinderGeometry(r*.78,r*.78,.22,Math.max(32,teeth*4)),gold,g,0,0,0);for(let i=0;i<teeth;i++){let a=i*Math.PI*2/teeth,b=mesh(new THREE.BoxGeometry(Math.max(.09,r*.34),.22,Math.max(.13,r*.34)),gold,g,Math.cos(a)*r,0,Math.sin(a)*r);b.rotation.y=-a}mesh(new THREE.CylinderGeometry(.22,.22,.25,32),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,24),steel,g,0,0,0);return g}
+function makeGear(root,r=.72,teeth=12){let g=new THREE.Group();root.add(g);g.userData.teeth=teeth;g.userData.radius=r;const gold=mat(palette.gear,.78,.25);mesh(new THREE.CylinderGeometry(r*.78,r*.78,.22,Math.max(32,teeth*4)),gold,g,0,0,0);for(let i=0;i<teeth;i++){let a=i*Math.PI*2/teeth;let tangential=Math.max(.075,2*r*Math.sin(Math.PI/teeth)*.46);let b=mesh(new THREE.BoxGeometry(.13,.22,tangential),gold,g,Math.cos(a)*r,0,Math.sin(a)*r);b.rotation.y=-a}mesh(new THREE.CylinderGeometry(.22,.22,.25,32),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,24),steel,g,0,0,0);return g}
 function createVisual(type){let root=new THREE.Group(),c=mat(palette[type],.65,.32);
  switch(type){
  case'gear':{let g=makeGear(root,.72,12);g.userData.gearVisual=true;break;}
@@ -107,13 +107,8 @@ function createPhysicsBody(item){
  const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
  const addCollider=(desc)=>{const c=physicsWorld.createCollider(desc,body);item.colliders.push(c);return c};
  if(type==='gear'){
-  const teeth=root.userData.teeth||12,radius=teeth*.06;
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.72)).setFriction(.85).setRestitution(.015).setMass(1.1));
-  for(let i=0;i<teeth;i++){
-   const a=i*Math.PI*2/teeth,q={x:0,y:-Math.sin(a/2),z:0,w:Math.cos(a/2)};
-   addCollider(RAPIER.ColliderDesc.cuboid(.13,.105,Math.max(.055,Math.PI*radius/teeth*.58))
-    .setTranslation(Math.cos(a)*radius,0,Math.sin(a)*radius).setRotation(q).setFriction(.95).setRestitution(.01).setMass(.12));
-  }
+  // Gear teeth are rendered visually. Do not feed overlapping tooth boxes into
+  // the contact solver: the drivetrain below enforces the exact gear ratio.
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
   const v=sizes[type]||[.4,.2,.4];
@@ -156,7 +151,7 @@ function updateUI(){
  s.className='';s.innerHTML=`${icon(selected.type)}<b>${d[1]}</b><div class="mini">${d[2]}</div>
  <div class="row"><span>Position X</span><b>${selected.root.position.x.toFixed(2)}</b></div><div class="row"><span>Position Z</span><b>${selected.root.position.z.toFixed(2)}</b></div>
  ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Pitch radius: ${(teeth*.06).toFixed(2)} units</div>`:''}
- ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable this motor before pressing PLAY. Gear teeth transfer motion by physical contact.</div>`:''}
+ ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable a gear motor before PLAY. Meshing gears are linked by tooth-count ratio, so they turn in opposite directions without tooth-collision lockups.</div>`:''}
  <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
  if(isGear){document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,.06*n,n);visual.userData.gearVisual=true;rebuildPhysics();document.querySelector('.mini').textContent='Pitch radius: '+(n*.06).toFixed(2)+' units';drawOnce()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  if(canDrive){document.getElementById('motorToggle').onchange=e=>{selected.motor=e.target.checked;pushHistory();showToast(e.target.checked?'Motor enabled for this part':'Motor disabled')};document.getElementById('torqueInput').oninput=e=>{selected.motorTorque=+e.target.value;document.getElementById('torqueValue').textContent=selected.motorTorque.toFixed(1)+' Nm'};document.getElementById('torqueInput').onchange=()=>pushHistory()}
@@ -165,6 +160,51 @@ function updateUI(){
  document.getElementById('delete').onclick=()=>deleteSelected();
 }
 function gearRadius(item){return (item.root.userData.teeth||12)*.06}
+function findGearPairs(){
+ const gears=objects.filter(o=>o.type==='gear'&&o.body);
+ const pairs=[];
+ for(let i=0;i<gears.length;i++)for(let j=i+1;j<gears.length;j++){
+  const a=gears[i],b=gears[j];
+  const dx=b.root.position.x-a.root.position.x,dz=b.root.position.z-a.root.position.z;
+  const distance=Math.hypot(dx,dz),expected=gearRadius(a)+gearRadius(b);
+  const tolerance=Math.max(.16,expected*.075);
+  if(Math.abs(distance-expected)<=tolerance && Math.abs(a.root.position.y-b.root.position.y)<.2){
+   pairs.push({a,b});
+  }
+ }
+ return pairs;
+}
+function driveGearTrains(){
+ const gears=objects.filter(o=>o.type==='gear'&&o.body);
+ const adjacency=new Map(gears.map(g=>[g,[]]));
+ for(const pair of findGearPairs()){
+  adjacency.get(pair.a)?.push(pair.b);
+  adjacency.get(pair.b)?.push(pair.a);
+ }
+ const assigned=new Map();
+ // Each powered gear is a speed source. Meshing gears rotate in opposite
+ // directions, with angular speed inversely proportional to tooth count.
+ for(const source of gears){
+  if(!source.motor||assigned.has(source))continue;
+  const sourceTeeth=source.root.userData.teeth||12;
+  const sourceOmega=Math.max(.25,(source.motorTorque||3)*.65);
+  assigned.set(source,sourceOmega);
+  const queue=[source];
+  while(queue.length){
+   const current=queue.shift(),omega=assigned.get(current);
+   for(const next of adjacency.get(current)||[]){
+    if(assigned.has(next))continue;
+    const currentTeeth=current.root.userData.teeth||12;
+    const nextTeeth=next.root.userData.teeth||12;
+    assigned.set(next,-omega*currentTeeth/nextTeeth);
+    queue.push(next);
+   }
+  }
+ }
+ for(const gear of gears){
+  gear.body.setAngvel({x:0,y:assigned.get(gear)||0,z:0},true);
+ }
+}
 function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){let desired=gearRadius(item)+gearRadius(o);if(Math.abs(d-desired)<bestD){bestD=Math.abs(d-desired);best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};item.root.rotation.y=o.root.rotation.y+Math.PI/Math.max(6,(o.root.userData.teeth||12))}}else if(d<1.35&&d<bestD){bestD=d;let angle=Math.atan2(dz,dx);best={x:o.root.position.x+Math.cos(angle)*1.0,z:o.root.position.z+Math.sin(angle)*1.0}}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(gridOn&&item.type!=='gear'){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
 
 function setMode(m){
@@ -191,7 +231,8 @@ function simulate(dt,t){
  if(!physicsReady||!physicsWorld)return;
  physicsAccumulator=Math.min(physicsAccumulator+dt,.08);const step=1/120;
  while(physicsAccumulator>=step){
-  for(const item of objects){if(item.motor&&item.body){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
+  driveGearTrains();
+  for(const item of objects){if(item.motor&&item.body&&item.type!=='gear'){const torque=Math.min(12,Math.max(.5,item.motorTorque||3));item.body.applyTorqueImpulse({x:0,y:torque*step,z:0},true)}}
   physicsWorld.timestep=step;physicsWorld.step();physicsAccumulator-=step;
  }
  for(const item of objects){if(!item.body||item.body.isFixed())continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
