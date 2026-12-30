@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.13</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.14</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -920,15 +920,14 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      }
      return true;
     };
-    const addRoot=(target,base)=>{
-     const top=Math.min(layers.length-1,target.top);
+    const addRoot=(root,base,top)=>{
      const rise=Math.max(1,top-base);
-     for(let li=base+1;li<top;li++){
-      if(regionContains(target,solidPolys[li]))continue;
+     for(let li=base+1;li<=top;li++){
+      if(regionContains(root,solidPolys[li]))break;
       const u=(li-base)/rise;
       const r=trunkRadius*(1-.12*u);
-      layerDisks[li].push({x:target.x,z:target.z,r});
-      addNetworkSample({x:target.x,z:target.z,layer:li});
+      layerDisks[li].push({x:root.x,z:root.z,r});
+      addNetworkSample({x:root.x,z:root.z,layer:li});
      }
     };
     const addBranch=(parent,target,top)=>{
@@ -953,30 +952,54 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      return points.length>0;
     };
     for(const group of groups){
-     // Choose the seed trunk that can serve the greatest number of targets.
-     // Its path must be clear from the plate/model to the first contact.
+     // Search for a clear trunk corridor around the contact cluster, not
+     // only directly below a contact. Real tree supports often grow around
+     // the outside of the model before branching inward to the overhang.
      const ordered=group.items.slice().sort((a,b)=>a.top-b.top);
-     let seed=null,seedBase=-1,seedScore=-1,seedDistance=Infinity;
-     for(const candidate of ordered){
-      const top=Math.min(layers.length-1,candidate.top);
+     const maxTop=Math.min(layers.length-1,Math.max(...ordered.map(t=>t.top)));
+     const rootCandidates=[],rootSeen=new Set();
+     const pushRoot=(x,z)=>{
+      const k=Math.round(x/4)+','+Math.round(z/4);
+      if(rootSeen.has(k))return;
+      rootSeen.add(k);rootCandidates.push({x,z});
+     };
+     pushRoot(group.cx,group.cz);
+     for(const t of ordered){
+      pushRoot(t.x,t.z);
+      const dx=t.x-group.cx,dz=t.z-group.cz,len=Math.hypot(dx,dz)||1;
+      for(const offset of [8,16,26,38])pushRoot(t.x+dx/len*offset,t.z+dz/len*offset);
+     }
+     for(let ai=0;ai<16;ai++){
+      const angle=ai*Math.PI/8;
+      for(const radius of [12,24,38,52])pushRoot(group.cx+Math.cos(angle)*radius,group.cz+Math.sin(angle)*radius);
+     }
+     let root=null,rootBase=-1,trunkTop=-1,bestCount=0,bestDistance=Infinity;
+     for(const candidate of rootCandidates){
       const base=rootBaseFor(candidate);
-      if(base===null||top<=base+1||!rootIsClear(candidate,base,top))continue;
-      let score=0,totalDistance=0;
-      for(const other of ordered){
-       if(other===candidate)continue;
-       const otherTop=Math.min(layers.length-1,other.top);
-       const d=Math.hypot(other.x-candidate.x,other.z-candidate.z);
-       const need=Math.ceil(d*Math.tan(overhang*Math.PI/180)/layerH);
-       const attach=otherTop-need;
-       if(attach>base&&attach<Math.min(top,otherTop))score++;
-       totalDistance+=d;
+      if(base===null||base>=maxTop-1)continue;
+      let clearTop=base;
+      for(let li=base+1;li<maxTop;li++){
+       if(regionContains(candidate,solidPolys[li]))break;
+       clearTop=li;
       }
-      if(score>seedScore||(score===seedScore&&totalDistance<seedDistance)){
-       seed=candidate;seedBase=base;seedScore=score;seedDistance=totalDistance;
+      if(clearTop<=base)continue;
+      let count=0,totalDistance=0,candidateTop=base;
+      for(const target of ordered){
+       const top=Math.min(layers.length-1,target.top);
+       const d=Math.hypot(target.x-candidate.x,target.z-candidate.z);
+       if(d>maxBranchReach)continue;
+       const needed=Math.max(2,Math.ceil(d*Math.tan(overhang*Math.PI/180)/layerH));
+       const attach=Math.min(clearTop,top-needed);
+       if(attach<=base||attach>=top)continue;
+       count++;totalDistance+=d;candidateTop=Math.max(candidateTop,attach);
+      }
+      if(count>bestCount||(count===bestCount&&totalDistance<bestDistance)){
+       root=candidate;rootBase=base;trunkTop=candidateTop;
+       bestCount=count;bestDistance=totalDistance;
       }
      }
-     if(!seed)continue;
-     addRoot(seed,seedBase);
+     if(!root||bestCount===0)continue;
+     addRoot(root,rootBase,trunkTop);
      // Process contacts from low to high. Each new branch searches the
      // complete existing network, including previous branches, not just tips.
      const remaining=ordered.filter(t=>t!==seed);
@@ -1240,7 +1263,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v1.0.13';
- versionButton.title='MECH LAB release v1.0.13';
+ versionButton.textContent='v1.0.14';
+ versionButton.title='MECH LAB release v1.0.14';
 }
 </script></body></html>
