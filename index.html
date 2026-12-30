@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.11</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.12</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -899,35 +899,43 @@ async function sliceMeshToLayers(onProgress=()=>{}){
      return base;
     };
     for(const group of groups){
-     // Pick one clear vertical trunk location near the contact cluster center.
+     // Score possible trunk positions by how many contacts they can reach.
+     // Crucially, test clearance only up to the actual branch junction height,
+     // not all the way to the model top. The old all-layers test rejected
+     // almost every candidate whenever the model occupied that XY column.
      const candidates=[{x:group.cx,z:group.cz},...group.items.map(t=>({x:t.x,z:t.z}))];
-     let root=null,baseLayer=-1;
+     let root=null,baseLayer=-1,branches=[],trunkTop=-1,bestCount=0,bestDistance=Infinity;
      for(const c of candidates){
       const base=rootBaseFor(c);if(base===null)continue;
+      const reachable=[];
+      let candidateTop=base,totalDistance=0;
+      for(const target of group.items){
+       const top=Math.min(layers.length-1,target.top);
+       const distance=Math.hypot(target.x-c.x,target.z-c.z);
+       if(top<=base+2)continue;
+       const neededRise=Math.ceil(distance*Math.tan(overhang*Math.PI/180)/layerH);
+       const attachLayer=top-Math.max(2,neededRise);
+       if(attachLayer<=base||attachLayer>=top)continue;
+       const rise=(top-attachLayer)*layerH;
+       if(distance>rise/Math.tan(overhang*Math.PI/180)+nozzle)continue;
+       reachable.push({target,top,attachLayer,distance});
+       candidateTop=Math.max(candidateTop,attachLayer);
+       totalDistance+=distance;
+      }
+      if(!reachable.length)continue;
       let clear=true;
-      for(let li=Math.max(0,base+1);li<layers.length;li++){
+      for(let li=Math.max(0,base+1);li<=candidateTop;li++){
        if(regionContains(c,solidPolys[li])){clear=false;break;}
       }
-      if(clear){root=c;baseLayer=base;break;}
+      if(!clear)continue;
+      if(reachable.length>bestCount||(reachable.length===bestCount&&totalDistance<bestDistance)){
+       root=c;baseLayer=base;branches=reachable;trunkTop=candidateTop;
+       bestCount=reachable.length;bestDistance=totalDistance;
+      }
      }
+     // If no shared trunk can reach this cluster, split it into smaller
+     // groups on the next generation pass rather than silently emitting none.
      if(!root)continue;
-     const branches=[];
-     let trunkTop=baseLayer;
-     for(const target of group.items){
-      const top=Math.min(layers.length-1,target.top);
-      const distance=Math.hypot(target.x-root.x,target.z-root.z);
-      if(top<=baseLayer+1)continue;
-      const neededRise=Math.ceil(distance*Math.tan(overhang*Math.PI/180)/layerH);
-      const attachLayer=top-Math.max(2,neededRise);
-      if(attachLayer<=baseLayer||attachLayer>=top)continue;
-      // A branch must meet the shared trunk at a real layer and respect
-      // the configured overhang angle. No isolated-column fallback.
-      const rise=(top-attachLayer)*layerH;
-      if(distance>rise/Math.tan(overhang*Math.PI/180)+nozzle)continue;
-      branches.push({target,top,attachLayer,distance});
-      trunkTop=Math.max(trunkTop,attachLayer);
-     }
-     if(!branches.length)continue;
      // Draw exactly one main stem for this entire contact cluster.
      for(let li=Math.max(0,baseLayer+1);li<=trunkTop;li++){
       if(regionContains(root,solidPolys[li]))continue;
