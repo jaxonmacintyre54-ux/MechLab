@@ -757,94 +757,224 @@ async function sliceMeshToLayers(onProgress=()=>{}){
    }
   }
 
-  layers.push({y,paths});
+  layers.push({y,paths,polys});
   previousPolys=polys;
   if(li%8===7){onProgress(Math.round((li+1)/count*100));await new Promise(resolve=>setTimeout(resolve,0))}
  }
   if(supportMode!=='none'){
-   const wallPolys=layers.map(layer=>layer.paths.filter(p=>p.kind==='wall'&&p.pts.length>=3).map(p=>p.pts));
-   const pointDistance=(p,poly)=>{if(pointIn(p,poly))return 0;let best=Infinity;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;best=Math.min(best,Math.hypot(p.x-ex,p.z-ez))}return best};
-   const maxOverhang=layerH*Math.tan(overhang*Math.PI/180),targets=[];
-   // Sample the underside boundary at a physical spacing, not an arbitrary vertex count.
+   // Keep the original slice contours. Wall insets are toolpaths, not independent solids.
+   // Even/odd containment handles nested contours and holes correctly.
+   const solidPolys=layers.map(L=>L.polys||[]);
+   const segDistance=(p,a,b)=>{
+    const dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12)));
+    return Math.hypot(p.x-(a.x+t*dx),p.z-(a.z+t*dz));
+   };
+   const regionContains=(p,polys)=>{
+    let inside=false;
+    for(const poly of polys){
+     if(!poly||poly.length<3)continue;
+     for(let k=0;k<poly.length;k++)if(segDistance(p,poly[k],poly[(k+1)%poly.length])<.035)return true;
+     if(pointIn(p,poly))inside=!inside;
+    }
+    return inside;
+   };
+   const regionDistance=(p,polys)=>{
+    if(!polys.length||regionContains(p,polys))return 0;
+    let best=Infinity;
+    for(const poly of polys)for(let k=0;k<poly.length;k++)best=Math.min(best,segDistance(p,poly[k],poly[(k+1)%poly.length]));
+    return best;
+   };
+   const outwardNormal=(poly,k,p,polys)=>{
+    const a=poly[k],b=poly[(k+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1;
+    let n={x:-dz/len,z:dx/len};
+    const eps=Math.max(1.2,nozzle*2.5);
+    const sideA=regionContains({x:p.x+n.x*eps,z:p.z+n.z*eps},polys);
+    const sideB=regionContains({x:p.x-n.x*eps,z:p.z-n.z*eps},polys);
+    if(sideA&&!sideB)n={x:-n.x,z:-n.z};
+    else if(sideA===sideB){
+     const radial={x:p.x-centerX,z:p.z-centerZ},rl=Math.hypot(radial.x,radial.z)||1;
+     if(n.x*radial.x+n.z*radial.z<0)n={x:-n.x,z:-n.z};
+    }
+    return n;
+   };
+   const targets=[],maxOverhang=layerH*Math.tan(overhang*Math.PI/180)+nozzle*.18;
+   // Sample the actual boundary, including inner-hole boundaries. Only unsupported
+   // points on the current solid's outside boundary become support contacts.
    for(let li=1;li<layers.length;li++){
-    const polys=wallPolys[li],below=wallPolys[li-1];if(!polys.length)continue;
+    const polys=solidPolys[li],below=solidPolys[li-1];
+    if(!polys.length)continue;
     for(const poly of polys)for(let k=0;k<poly.length;k++){
-     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(1,Math.ceil(len/8));
+     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z);
+     const steps=Math.max(1,Math.ceil(len/3.5));
      for(let q=0;q<steps;q++){
-      const t=q/steps,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
-      let d=Infinity;for(const base of below)d=Math.min(d,pointDistance(p,base));
-      if(d>maxOverhang+nozzle*.35)targets.push({x:p.x,z:p.z,top:li});
+      const t=(q+.5)/steps,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+      if(regionDistance(p,below)<=maxOverhang)continue;
+      const n=outwardNormal(poly,k,p,polys);
+      targets.push({x:p.x,z:p.z,nx:n.x,nz:n.z,top:li});
      }
     }
    }
-   // Collapse nearby overhang samples into support destinations to avoid one pillar per contour vertex.
-   const targetMap=new Map(),sampleGap=supportMode==='tree'?Math.max(8,nozzle*20):Math.max(10,nozzle*24);
-   for(const p of targets){const key=Math.round(p.x/sampleGap)+','+Math.round(p.z/sampleGap)+','+Math.floor(p.top/Math.max(1,Math.round(3/layerH)));const old=targetMap.get(key);if(!old||p.top>old.top)targetMap.set(key,p)}
+   // Coalesce nearly coincident contacts without merging opposite sides of a thin wall.
+   const sampleGap=Math.max(4.5,nozzle*10),targetMap=new Map();
+   for(const p of targets){
+    const key=[Math.round((p.x-minX)/sampleGap),Math.round((p.z-minZ)/sampleGap),Math.round((p.nx+1)*2),Math.round((p.nz+1)*2)].join(',');
+    const old=targetMap.get(key);
+    if(!old||p.top>old.top)targetMap.set(key,p);
+   }
    const compact=[...targetMap.values()];
-   const addRod=(layer, cx, cz, radius)=>{
-    const pts=[];for(let k=0;k<8;k++){const a=k*Math.PI/4;pts.push({x:cx+Math.cos(a)*radius,z:cz+Math.sin(a)*radius})}pts.push({...pts[0]});layer.paths.push({kind:'support',pts});
+   const addRing=(layer,x,z,r,kind='support',sides=8)=>{
+    const pts=[];
+    for(let k=0;k<sides;k++){const a=k*Math.PI*2/sides;pts.push({x:x+Math.cos(a)*r,z:z+Math.sin(a)*r})}
+    pts.push({...pts[0]});
+    layer.paths.push({kind,pts});
+   };
+   const lastSolidBelow=(p,top)=>{
+    let last=-1;
+    for(let li=0;li<top;li++)if(regionContains(p,solidPolys[li]))last=li;
+    return last;
+   };
+   const outsideContact=(p,offset)=>{
+    let q={x:p.x+p.nx*offset,z:p.z+p.nz*offset};
+    for(let k=0;k<8&&regionContains(q,solidPolys[p.top]);k++){
+     q={x:q.x+p.nx*Math.max(.5,nozzle*.8),z:q.z+p.nz*Math.max(.5,nozzle*.8)};
+    }
+    return q;
    };
    if(supportMode==='tree'){
-    // Cluster overhangs into shared trunks, then raster-union tapered branch capsules.
-    // Extract the actual union boundary so no convex-hull chords cross empty space.
-    const clusters=[],clusterRadius=Math.max(20,nozzle*45);
+    // Group only nearby contacts whose outward normals point in a similar direction.
+    const clusters=[],clusterRadius=Math.max(18,nozzle*42);
     for(const p of compact){
-     let best=null,bd=clusterRadius;
-     for(const c of clusters){const d=Math.hypot(p.x-c.x,p.z-c.z);if(d<bd){best=c;bd=d}}
-     if(!best){best={x:p.x,z:p.z,targets:[]};clusters.push(best)}
-     best.targets.push(p);const n=best.targets.length;best.x+=(p.x-best.x)/n;best.z+=(p.z-best.z)/n;
-    }
-    const segDist=(p,a,b)=>{const dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-9)));return Math.hypot(p.x-a.x-t*dx,p.z-a.z-t*dz)};
-    for(const c of clusters){
-     const chosen=[],remaining=c.targets.slice().sort((a,b)=>b.top-a.top);
-     if(remaining.length)chosen.push(remaining.shift());
-     while(remaining.length&&chosen.length<3){
-      let bi=-1,bs=-Infinity;
-      for(let i=0;i<remaining.length;i++){const p=remaining[i],d=Math.min(...chosen.map(q=>Math.hypot(p.x-q.x,p.z-q.z))),score=d+Math.abs(p.top-chosen[0].top)*.35;if(score>bs){bs=score;bi=i}}
-      if(bi<0||bs<clusterRadius*.28)break;chosen.push(remaining.splice(bi,1)[0]);
+     let best=null,bestScore=Infinity;
+     for(const c of clusters){
+      const d=Math.hypot(p.x-c.x,p.z-c.z),dot=p.nx*c.nx+p.nz*c.nz;
+      if(d<clusterRadius&&dot>.35&&d<bestScore){best=c;bestScore=d}
      }
-     const top=Math.max(...chosen.map(p=>p.top)),branches=chosen.map(p=>({p,merge:Math.max(0,Math.min(p.top-1,Math.floor(p.top*.62)))}));
-     for(let li=0;li<=top;li++){
-      const active=branches.filter(b=>li>=b.merge),segments=active.map(b=>({a:{x:c.x,z:c.z},b:{x:c.x+(b.p.x-c.x)*(li-b.merge)/Math.max(1,b.p.top-b.merge),z:c.z+(b.p.z-c.z)*(li-b.merge)/Math.max(1,b.p.top-b.merge)},r:nozzle*.68}));
-      const radius=nozzle*1.05,step=Math.max(.25,nozzle*.45);
-      const ends=segments.flatMap(q=>[q.a,q.b]),minX=Math.min(c.x-radius,...ends.map(p=>p.x))-radius,maxX=Math.max(c.x+radius,...ends.map(p=>p.x))+radius,minZ=Math.min(c.z-radius,...ends.map(p=>p.z))-radius,maxZ=Math.max(c.z+radius,...ends.map(p=>p.z))+radius;
-      const nx=Math.ceil((maxX-minX)/step),nz=Math.ceil((maxZ-minZ)/step);
-      if(nx*nz>180000)continue;
-      const filled=new Set(),key=(x,z)=>x+','+z;
-      for(let z=0;z<nz;z++)for(let x=0;x<nx;x++){
-       const p={x:minX+(x+.5)*step,z:minZ+(z+.5)*step};let inside=Math.hypot(p.x-c.x,p.z-c.z)<=radius;
-       if(!inside)for(const q of segments)if(segDist(p,q.a,q.b)<=q.r){inside=true;break}
-       if(inside)filled.add(key(x,z));
+     if(!best){best={x:p.x,z:p.z,nx:p.nx,nz:p.nz,count:0,targets:[]};clusters.push(best)}
+     best.count++;best.x+=(p.x-best.x)/best.count;best.z+=(p.z-best.z)/best.count;
+     best.nx+=(p.nx-best.nx)/best.count;best.nz+=(p.nz-best.nz)/best.count;
+     const nl=Math.hypot(best.nx,best.nz)||1;best.nx/=nl;best.nz/=nl;
+     best.targets.push(p);
+    }
+    const maxShift=Math.max(nozzle*.48,layerH*Math.tan(overhang*Math.PI/180)*.82);
+    for(const c of clusters){
+     // Select a few widely separated tips; all of them share one trunk.
+     const remaining=c.targets.slice().sort((a,b)=>b.top-a.top),chosen=[];
+     if(remaining.length)chosen.push(remaining.shift());
+     while(remaining.length&&chosen.length<4){
+      let bi=-1,bs=-Infinity;
+      for(let i=0;i<remaining.length;i++){
+       const p=remaining[i],d=Math.min(...chosen.map(q=>Math.hypot(p.x-q.x,p.z-q.z)));
+       const score=d+Math.min(12,p.top*.08);
+       if(score>bs){bs=score;bi=i}
       }
-      // Trace boundaries in integer grid coordinates; floating-point world keys
-      // previously failed to join neighboring edges and rendered as long spikes.
-      const edges=[];
-      const add=(ax,az,bx,bz)=>edges.push({a:[ax,az],b:[bx,bz]});
-      for(const k of filled){const [x,z]=k.split(',').map(Number);
-       if(!filled.has(key(x,z-1)))add(x,z,x+1,z);
-       if(!filled.has(key(x+1,z)))add(x+1,z,x+1,z+1);
-       if(!filled.has(key(x,z+1)))add(x+1,z+1,x,z+1);
-       if(!filled.has(key(x-1,z)))add(x,z+1,x,z);
-      }
-      const starts=new Map();for(let i=0;i<edges.length;i++){const k=edges[i].a.join(',');if(!starts.has(k))starts.set(k,[]);starts.get(k).push(i)}
-      const used=new Set();
-      for(let ei=0;ei<edges.length;ei++)if(!used.has(ei)){
-       const pts=[];let cur=ei,guard=0,closed=false;
-       while(cur!==undefined&&!used.has(cur)&&guard++<edges.length+2){
-        used.add(cur);const e=edges[cur];if(!pts.length)pts.push({x:minX+e.a[0]*step,z:minZ+e.a[1]*step});
-        pts.push({x:minX+e.b[0]*step,z:minZ+e.b[1]*step});
-        if(e.b[0]===edges[ei].a[0]&&e.b[1]===edges[ei].a[1]){closed=true;break}
-        const next=starts.get(e.b.join(','))||[];cur=next.find(j=>!used.has(j));
+      if(bi<0||bs<5.5)break;
+      chosen.push(remaining.splice(bi,1)[0]);
+     }
+     if(!chosen.length)continue;
+     const nx=c.nx,nz=c.nz,maxTop=Math.max(...chosen.map(p=>p.top));
+     const cx=chosen.reduce((v,p)=>v+p.x,0)/chosen.length,cz=chosen.reduce((v,p)=>v+p.z,0)/chosen.length;
+     const branches=chosen.map(p=>{
+      const tip={x:p.x+p.nx*nozzle*.7,z:p.z+p.nz*nozzle*.7};
+      const dist=Math.hypot(tip.x-cx,tip.z-cz);
+      return {target:p,tip,dist,merge:Math.max(0,p.top-Math.ceil(dist/maxShift))};
+     });
+     // Put the trunk outside the model. Reject any root or branch centerline that
+     // intersects a lower model cross-section instead of drawing supports through it.
+     const reach=Math.max(1,Math.min(14,maxShift*Math.max(2,maxTop)*.72));
+     let root=null;
+     const rootDistances=[];
+     for(let d=Math.min(2,reach);d<=reach+.001;d+=Math.max(1.5,nozzle*4))rootDistances.push(d);
+     if(!rootDistances.length)rootDistances.push(reach);
+     const rootWorks=candidate=>{
+      for(let li=0;li<=maxTop;li++)if(regionContains(candidate,solidPolys[li]))return false;
+      for(const branch of branches){
+       for(let li=branch.merge;li<=branch.target.top;li++){
+        const u=branch.target.top===branch.merge?1:(li-branch.merge)/(branch.target.top-branch.merge);
+        const q={x:candidate.x+(branch.tip.x-candidate.x)*u,z:candidate.z+(branch.tip.z-candidate.z)*u};
+        if(li<branch.target.top&&regionContains(q,solidPolys[li]))return false;
        }
-       if(closed&&pts.length>=4)layers[li].paths.push({kind:'support',pts});
+      }
+      return true;
+     };
+     for(const d of rootDistances){
+      const candidate={x:cx+nx*d,z:cz+nz*d};
+      if(rootWorks(candidate)){root=candidate;break}
+     }
+     if(!root){
+      // If there is no safe outside route, fall back to short posts resting on the
+      // highest existing solid below each contact; never drive a post through the part.
+      for(const p of chosen){
+       const contact=outsideContact(p,nozzle*.8),top=p.top,startLayer=lastSolidBelow(contact,top)+1;
+       for(let li=startLayer;li<top;li++)if(!regionContains(contact,solidPolys[li]))addRing(layers[li],contact.x,contact.z,nozzle*.82);
+      }
+      continue;
+     }
+     const trunkRadius=nozzle*1.05,branchBase=nozzle*.9,branchTip=Math.max(.28,nozzle*.62);
+     // A shared trunk, clear of the model, supports all the diagonal branch tubes.
+     for(let li=0;li<=maxTop;li++)addRing(layers[li],root.x,root.z,trunkRadius);
+     for(const branch of branches){
+      for(let li=branch.merge;li<=branch.target.top;li++){
+       const u=branch.target.top===branch.merge?1:(li-branch.merge)/(branch.target.top-branch.merge);
+       const x=root.x+(branch.tip.x-root.x)*u,z=root.z+(branch.tip.z-root.z)*u;
+       if(regionContains({x,z},solidPolys[li])&&li<branch.target.top)continue;
+       const r=branchBase+(branchTip-branchBase)*u;
+       if(Math.hypot(x-root.x,z-root.z)>trunkRadius*.55)addRing(layers[li],x,z,r);
       }
      }
     }
    }else{
-    // Block supports use a sparse, shared grid rather than a full solid column at every sample.
-    const cell=Math.max(5,nozzle*13),columns=new Map();
-    for(const p of compact){const key=Math.round(p.x/cell)+','+Math.round(p.z/cell),old=columns.get(key);if(!old||p.top>old.top)columns.set(key,p)}
-    for(const p of columns.values())for(let li=0;li<=p.top;li++)addRod(layers[li],p.x,p.z,nozzle*.85);
+    // Block supports: sparse vertical posts, joined by alternating X/Z cross-braces.
+    const cell=Math.max(6.5,nozzle*17),grid=new Map();
+    for(const p of compact){
+     const q=outsideContact(p,nozzle*.85);
+     const gx=Math.round((q.x-minX)/cell),gz=Math.round((q.z-minZ)/cell);
+     const x=minX+gx*cell,z=minZ+gz*cell,pos={x,z};
+     if(Math.hypot(x-q.x,z-q.z)>cell*.62)continue;
+     const key=gx+','+gz,old=grid.get(key);
+     if(!old||p.top>old.top)grid.set(key,{gx,gz,x,z,top:p.top});
+    }
+    const columns=[];
+    for(const c of grid.values()){
+     let pos={x:c.x,z:c.z};
+     if(regionContains(pos,solidPolys[c.top])){
+      // Nudge a snapped support point away from the surface before using it.
+      const near=compact.filter(p=>Math.hypot(p.x-c.x,p.z-c.z)<cell);
+      if(near.length){
+       const p=near.sort((a,b)=>Math.hypot(a.x-c.x,a.z-c.z)-Math.hypot(b.x-c.x,b.z-c.z))[0];
+       pos=outsideContact(p,nozzle*1.8);
+      }
+     }
+     if(regionContains(pos,solidPolys[c.top]))continue;
+     const startLayer=lastSolidBelow(pos,c.top)+1;
+     if(startLayer>=c.top)continue;
+     columns.push({...c,x:pos.x,z:pos.z,start:startLayer});
+    }
+    const byGrid=new Map(columns.map(c=>[c.gx+','+c.gz,c]));
+    const active=(c,li)=>!!c&&li>=c.start&&li<c.top&&!regionContains({x:c.x,z:c.z},solidPolys[li]);
+    for(const c of columns){
+     for(let li=c.start;li<c.top;li++)if(!regionContains({x:c.x,z:c.z},solidPolys[li])){
+      const h=nozzle*.72;
+      const pts=[{x:c.x-h,z:c.z-h},{x:c.x+h,z:c.z-h},{x:c.x+h,z:c.z+h},{x:c.x-h,z:c.z+h}];
+      pts.push({...pts[0]});layers[li].paths.push({kind:'support',pts});
+     }
+    }
+    for(const c of columns){
+     for(let li=c.start;li<c.top;li++){
+      const useX=li%2===0;
+      const neighbors=useX?[[c.gx+1,c.gz]]:[[c.gx,c.gz+1]];
+      for(const [gx,gz] of neighbors){
+       const n=byGrid.get(gx+','+gz);
+       if(!active(c,li)||!active(n,li))continue;
+       // Cross-braces are only drawn through empty space, never through model material.
+       let clear=true;
+       for(let q=1;q<5;q++){
+        const t=q/5,p={x:c.x+(n.x-c.x)*t,z:c.z+(n.z-c.z)*t};
+        if(regionContains(p,solidPolys[li])){clear=false;break}
+       }
+       if(clear)layers[li].paths.push({kind:'support',pts:[{x:c.x,z:c.z},{x:n.x,z:n.z}]});
+      }
+     }
+    }
    }
   }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
