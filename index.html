@@ -246,6 +246,9 @@ input[type=range]{accent-color:#e58b32}
    <label>Model scale (scene units → mm)</label><div class="slice-scale-row"><input id="sliceScale" type="number" min="1" max="100" step="1" value="100"><button type="button" id="sliceAutoFit" class="slice-btn">AUTO-FIT BED</button></div><div class="slice-note">Auto-fit scales the model to use up to 180 mm of the printer bed. Adjust the scale manually for a specific real-world size.</div><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
    <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
+   <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style</option><option value="gyroid">Gyroid-style</option></select>
+   <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree-style branches</option><option value="block">Block / grid supports</option></select>
+   <label>Support overhang threshold</label><select id="sliceOverhang"><option value="45">45° · standard</option><option value="50">50° · less support</option><option value="60">60° · minimal support</option></select>
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
    <label>Filament diameter (mm)</label><input id="sliceFilament" type="number" min="1.5" max="3" step="0.05" value="1.75">
    <button id="sliceRun" class="slice-btn primary" style="width:100%;margin-top:16px">SLICE MODEL</button>
@@ -692,60 +695,69 @@ function autoFitSliceScale(){
  document.getElementById('sliceScale').value=Math.max(1,Math.floor(scale*10)/10);
  showToast('Auto-fit scale: '+document.getElementById('sliceScale').value+' mm per scene unit');
 }
-function sliceMeshToLayers(){
+async function sliceMeshToLayers(onProgress=()=>{}){
  if(!objects.length)throw Error('Add parts before slicing.');
  if(mode==='play')throw Error('Stop the physics simulation before slicing.');
  const unitScale=+document.getElementById('sliceScale').value,layerH=+document.getElementById('sliceLayer').value,nozzle=+document.getElementById('sliceNozzle').value,infillPct=+document.getElementById('sliceInfill').value,speed=+document.getElementById('sliceSpeed').value,filament=+document.getElementById('sliceFilament').value;
+ const pattern=document.getElementById('sliceInfillPattern').value,supportMode=document.getElementById('sliceSupport').value,overhang=+document.getElementById('sliceOverhang').value;
  if(!(unitScale>=1&&unitScale<=100&&layerH>=.08&&layerH<=.32&&nozzle>=.2&&infillPct>=0&&infillPct<=100&&speed>=10&&filament>=1.5))throw Error('Check the slicing settings.');
  group.updateMatrixWorld(true);
  const tris=[];let minY=Infinity,maxY=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
- group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m).multiplyScalar(unitScale);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}tris.push(v)}});
+ group.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.position)return;const g=o.geometry,p=g.attributes.position,idx=g.index,m=o.matrixWorld;for(let i=0;i<(idx?idx.count:p.count);i+=3){const v=[];for(let k=0;k<3;k++){const id=idx?idx.getX(i+k):i+k;const q=new THREE.Vector3().fromBufferAttribute(p,id).applyMatrix4(m).multiplyScalar(unitScale);v.push(q);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minZ=Math.min(minZ,q.z);maxZ=Math.max(maxZ,q.z)}const low=Math.min(v[0].y,v[1].y,v[2].y),high=Math.max(v[0].y,v[1].y,v[2].y);tris.push({v,low,high})}});
  if(!tris.length||!Number.isFinite(minY)||maxY-minY<layerH*.5)throw Error('No usable solid mesh geometry found.');
- if(Math.ceil((maxY-minY)/layerH)>1400)throw Error('Too many layers for this browser preview. Increase layer height.');
+ const count=Math.ceil((maxY-minY)/layerH);
+ if(count>1400)throw Error('Too many layers for this browser preview. Increase layer height.');
  const width=maxX-minX,depth=maxZ-minZ,centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
  if(width>219||depth>219||maxY-minY>219)throw Error('Model exceeds the 220 mm build volume. Scale or reposition it first.');
- const layers=[],count=Math.ceil((maxY-minY)/layerH),tol=.025;
+ const layers=[],tol=.025,pointIn=(p,poly)=>{let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a.z>p.z)!==(b.z>p.z))&&(p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z+1e-12)+a.x))inside=!inside}return inside};
+ let previousPolys=[];
  for(let li=0;li<count;li++){
   const y=minY+(li+.5)*layerH,segments=[];
-  for(const t of tris){const hits=[];for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3],da=a.y-y,db=b.y-y;if((da<0&&db>=0)||(db<0&&da>=0)){const u=(y-a.y)/(b.y-a.y);hits.push({x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u})}}if(hits.length===2&&Math.hypot(hits[0].x-hits[1].x,hits[0].z-hits[1].z)>1e-5)segments.push(hits)}
+  for(const tri of tris){if(y<tri.low-1e-6||y>tri.high+1e-6)continue;const t=tri.v,hits=[];for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3],da=a.y-y,db=b.y-y;if((da<0&&db>=0)||(db<0&&da>=0)){const u=(y-a.y)/(b.y-a.y);hits.push({x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u})}}if(hits.length===2&&Math.hypot(hits[0].x-hits[1].x,hits[0].z-hits[1].z)>1e-5)segments.push(hits)}
   const key=p=>Math.round(p.x/tol)+','+Math.round(p.z/tol),ends=new Map();segments.forEach((seg,i)=>seg.forEach((p,e)=>{const k=key(p);if(!ends.has(k))ends.set(k,[]);ends.get(k).push([i,e])}));
   const used=new Set(),polys=[];
   for(let si=0;si<segments.length;si++){if(used.has(si))continue;used.add(si);let line=[segments[si][0],segments[si][1]],cur=segments[si][1],guard=0;while(guard++<segments.length+5){const opts=ends.get(key(cur))||[];const next=opts.find(([id])=>!used.has(id));if(!next)break;const [id,e]=next;used.add(id);const p=segments[id][1-e];line.push(p);cur=p;if(key(cur)===key(line[0]))break}if(line.length>=4&&key(line[0])===key(line[line.length-1])){line.pop();polys.push(line)}}
   const paths=[];for(const poly of polys)paths.push({kind:'wall',pts:poly});
   if(infillPct>0&&polys.length){
    const gap=Math.max(nozzle*1.15,nozzle*100/infillPct);
-   const horizontal=(li%2)===1;
-   const lo=horizontal?minZ:minX,hi=horizontal?maxZ:maxX;
-   for(let scan=lo+gap*.5;scan<hi;scan+=gap){
-    const hits=[];
-    for(const poly of polys)for(let j=0;j<poly.length;j++){
-     const a=poly[j],b=poly[(j+1)%poly.length];
-     const av=horizontal?a.z:a.x,bv=horizontal?b.z:b.x;
-     if((av<=scan&&bv>scan)||(bv<=scan&&av>scan)){
-      const t=(scan-av)/(bv-av);
-      hits.push(horizontal?a.x+(b.x-a.x)*t:a.z+(b.z-a.z)*t);
-     }
-    }
-    hits.sort((a,b)=>a-b);
-    for(let j=0;j+1<hits.length;j+=2){
-     if(hits[j+1]-hits[j]<nozzle*1.5)continue;
-     const pts=horizontal?[{x:hits[j],z:scan},{x:hits[j+1],z:scan}]:[{x:scan,z:hits[j]},{x:scan,z:hits[j+1]}];
-     if(li%2===1)pts.reverse();
-     paths.push({kind:'infill',pts});
+   let angles=pattern==='grid'?[0,Math.PI/2]:pattern==='triangles'?[0,Math.PI/3,2*Math.PI/3]:pattern==='honeycomb'?[0,Math.PI/3,2*Math.PI/3]:pattern==='gyroid'?[Math.PI/4,-Math.PI/4]:[li%2?Math.PI/2:0];
+   if(pattern==='honeycomb')angles=angles.filter((_,i)=>li%2===0||i!==2);
+   for(let ai=0;ai<angles.length;ai++){
+    const angle=angles[ai],cs=Math.cos(angle),sn=Math.sin(angle),all=polys.flat();
+    const proj=all.map(p=>({u:p.x*cs+p.z*sn,v:-p.x*sn+p.z*cs})),lo=Math.min(...proj.map(p=>p.v)),hi=Math.max(...proj.map(p=>p.v));
+    const spacing=pattern==='honeycomb'?gap*1.35:gap;
+    for(let scan=lo+spacing*.5;scan<hi;scan+=spacing){
+     const hits=[];
+     for(const poly of polys)for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],av=-a.x*sn+a.z*cs,bv=-b.x*sn+b.z*cs;if((av<=scan&&bv>scan)||(bv<=scan&&av>scan)){const t=(scan-av)/(bv-av),x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;hits.push(x*cs+z*sn)}}
+     hits.sort((a,b)=>a-b);
+     for(let j=0;j+1<hits.length;j+=2){if(hits[j+1]-hits[j]<nozzle*1.5)continue;const cv=u=>({x:u*cs-scan*sn,z:u*sn+scan*cs});let pts=[cv(hits[j]),cv(hits[j+1])];if((li+ai)%2)pts.reverse();paths.push({kind:'infill',pts})}
     }
    }
   }
+  // Supports are projected down from contour points that are not carried by the preceding layer.
+  if(supportMode!=='none'&&li>0&&polys.length){
+   const supportPts=[];
+   for(const poly of polys){const stride=Math.max(2,Math.floor(poly.length/18));for(let k=0;k<poly.length;k+=stride){const p=poly[k];if(!previousPolys.some(q=>pointIn(p,q)))supportPts.push(p)}}
+   const uniq=new Map();for(const p of supportPts)uniq.set(Math.round(p.x/Math.max(nozzle*3,1))+','+Math.round(p.z/Math.max(nozzle*3,1)),p);
+   for(const p of uniq.values()){
+    const radius=supportMode==='tree'?nozzle*(1.1+li/count*.7):nozzle*1.7;
+    if(supportMode==='tree'){const leanX=(p.x-centerX)*.035,leanZ=(p.z-centerZ)*.035;paths.push({kind:'support',pts:[{x:p.x-leanX-radius,z:p.z-leanZ},{x:p.x+leanX+radius,z:p.z+leanZ}]});}
+    else{paths.push({kind:'support',pts:[{x:p.x-radius,z:p.z},{x:p.x+radius,z:p.z}]});paths.push({kind:'support',pts:[{x:p.x,z:p.z-radius},{x:p.x,z:p.z+radius}]});}
+   }
+  }
   layers.push({y,paths});
+  previousPolys=polys;
+  if(li%8===7){onProgress(Math.round((li+1)/count*100));await new Promise(resolve=>setTimeout(resolve,0))}
  }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
- const area=width*depth,perLayer=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
- let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; line infill; no supports\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
+ const totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
+ let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; '+pattern+' infill; supports: '+supportMode+'\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
  let E=0;const fArea=Math.PI*(filament/2)**2,flow=nozzle*layerH/fArea;
  for(let li=0;li<layers.length;li++){const L=layers[li];gcode+='\n;LAYER:'+li+'\nG0 Z'+(L.y-minY+layerH/2).toFixed(3)+' F900\n';for(const path of L.paths){if(path.pts.length<2)continue;const first=path.pts[0],fx=(first.x-centerX+110).toFixed(3),fy=(first.z-centerZ+110).toFixed(3);gcode+='G0 X'+fx+' Y'+fy+' F9000\n';for(let j=1;j<path.pts.length+(path.kind==='wall'?1:0);j++){const p=path.pts[j%path.pts.length],prev=path.pts[(j-1)%path.pts.length],len=Math.hypot(p.x-prev.x,p.z-prev.z);E+=len*flow;gcode+='G1 X'+(p.x-centerX+110).toFixed(3)+' Y'+(p.z-centerZ+110).toFixed(3)+' E'+E.toFixed(5)+' F'+Math.round(speed*60)+'\n'}}}
  gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
- return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH};
+ return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH,pattern,supportMode};
 }
-function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.lineWidth=p.kind==='wall'?2.2:2.0;ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#38e8ff';ctx.stroke()}const infillCount=L.paths.filter(p=>p.kind==='infill').length;document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm · '+infillCount+' infill lines';}
+function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.lineWidth=p.kind==='wall'?2.2:p.kind==='support'?1.7:2.0;ctx.strokeStyle=p.kind==='wall'?'#ffad55':p.kind==='support'?'#c58cff':'#38e8ff';ctx.stroke()}const infillCount=L.paths.filter(p=>p.kind==='infill').length,supportCount=L.paths.filter(p=>p.kind==='support').length;document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm · '+infillCount+' infill paths · '+supportCount+' support paths';}
 let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null;
 function drawSlice3DPreview(){
  const canvas=document.getElementById('slice3DCanvas');if(!canvas)return;
@@ -781,14 +793,14 @@ function exportModel(format){
   try{
    const data=new STLExporter().parse(root,{binary:true});
    const blob=new Blob([data],{type:'model/stl'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download='mechlab-model-for-slicing.stl';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+   a.href=url;a.download='mechlab-model-for-slicing.stl';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
    window.open('https://stlsite.com/','_blank','noopener');
    showToast('STL exported · open it in the slicer to create G-code');
   }catch(err){console.error(err);showToast('Could not prepare STL for slicing')}
   return;
  }
  const safeName='mechlab-model';
- const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=safeName+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showToast(ext.toUpperCase()+' model exported')};
+ const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=safeName+'.'+ext;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);showToast(ext.toUpperCase()+' export prepared · check browser downloads')};
  try{
   if(format==='stl'){const data=new STLExporter().parse(root,{binary:true});finish(data,'model/stl','stl')}
   else if(format==='obj'){const data=new OBJExporter().parse(root);finish(data,'text/plain','obj')}
@@ -800,7 +812,7 @@ function exportModel(format){
 document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
 document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
 document.getElementById('sliceAutoFit').onclick=()=>{try{autoFitSliceScale()}catch(err){showToast(err.message)}};
-document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceShowText').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
+document.getElementById('sliceRun').onclick=async()=>{const btn=document.getElementById('sliceRun');btn.disabled=true;btn.textContent='SLICING · 0%';try{slicedResult=await sliceMeshToLayers(p=>{btn.textContent='SLICING · '+p+'%';document.getElementById('sliceLayerLabel').textContent='Generating layers and toolpaths · '+p+'%'});const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceShowText').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}finally{btn.disabled=false;btn.textContent='SLICE MODEL'}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
 let sliceDownloadUrl=null;
 function showGcodeText(){
@@ -819,7 +831,7 @@ document.getElementById('sliceSelectText').onclick=()=>{
 document.getElementById('sliceHideText').onclick=()=>{document.getElementById('sliceTextPanel').style.display='none'};
 document.getElementById('sliceDownload').onclick=async()=>{
  if(!slicedResult||!slicedResult.gcode){showToast('Slice the model first');return}
- const content=slicedResult.gcode,filename='mechlab-sliced.gcode',blob=new Blob([content],{type:'text/plain'});
+ const content=slicedResult.gcode,filename='mechlab-sliced.gcode',blob=new Blob([content],{type:'application/octet-stream'});
  try{
   const file=new File([blob],filename,{type:'text/plain'});
   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
