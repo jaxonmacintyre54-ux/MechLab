@@ -216,7 +216,7 @@ input[type=range]{accent-color:#e58b32}
 .slice-3d-wrap{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px;min-height:0;height:100%}
 .slice-progress{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#111b23;border:1px solid var(--line);border-radius:6px;padding:6px 3px;font-size:9px;color:#cbd8df;text-align:center}
 #sliceProgressRange{writing-mode:vertical-lr;direction:rtl;appearance:slider-vertical;width:24px;height:100%;min-height:130px;accent-color:#42d9ed;padding:0;touch-action:pan-y}
-.slice-progress-scale{display:flex;flex-direction:column;justify-content:space-between;gap:5px;font-size:8px;color:var(--muted)}
+.slice-progress-scale{display:flex;flex-direction:column-reverse;justify-content:space-between;gap:5px;font-size:8px;color:var(--muted)}
 .slice-play-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .slice-play-controls label{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:5px}
 .slice-play-controls select{background:#0d151c;color:var(--text);border:1px solid #405461;padding:7px}
@@ -823,13 +823,12 @@ function drawSlice3DPreview(){
   if(!slice3DModel){
    group.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(group),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),scale=+document.getElementById('sliceScale').value;
    slice3DModel=group.clone(true);slice3DModel.scale.setScalar(scale);slice3DModel.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
-   slice3DModel.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.10;o.material.wireframe=true;o.material.depthWrite=false}});
+   slice3DModel.traverse(o=>{if(o.isMesh){const mats=Array.isArray(o.material)?o.material.map(m=>m.clone()):[o.material.clone()];mats.forEach(m=>{m.transparent=true;m.opacity=.10;m.wireframe=true;m.depthWrite=false});o.material=Array.isArray(o.material)?mats:mats[0]}});
    slice3DScene.add(slice3DModel);
    const maxDim=Math.max(size.x,size.y,size.z,1)*scale;slice3DOrbit.dist=maxDim*2.8;
    slice3DOrbit.targetY=(size.y*scale)/2;
   }
   slice3DRenderer.setSize(w,h,false);slice3DCamera.aspect=w/h;slice3DCamera.updateProjectionMatrix();updateSlice3DCamera();
-  if(slicedResult&&!slice3DToolpath)buildSlicePrintPath();
   slice3DRenderer.render(slice3DScene,slice3DCamera);
  }catch(err){console.error('3D slicer preview failed',err);const ctx=canvas.getContext('2d');ctx.fillStyle='#0b1117';ctx.fillRect(0,0,w,h);ctx.fillStyle='#f3bd79';ctx.fillText('3D preview unavailable',12,24);}
 }
