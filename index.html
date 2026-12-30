@@ -814,6 +814,20 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       if(!old||li>old.top)supportCells.set(key,{x,z,top:li});
      }
     }
+    // Add fine boundary samples as well, so narrow ribs and thin lips are not
+    // missed just because they fall between the interior sampling grid points.
+    const edgeStep=Math.max(1,nozzle*2);
+    for(const poly of current)for(let k=0;k<poly.length;k++){
+     const a=poly[k],b=poly[(k+1)%poly.length],len=Math.hypot(b.x-a.x,b.z-a.z);
+     const n=Math.max(1,Math.ceil(len/edgeStep));
+     for(let j=0;j<n;j++){
+      const t=(j+.5)/n,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+      if(regionContains(p,below)||regionDistance(p,below)<=maxUnsupportedShift)continue;
+      const gx=Math.round((p.x-minX)/sampleStep),gz=Math.round((p.z-minZ)/sampleStep);
+      const key=gx+','+gz,old=supportCells.get(key);
+      if(!old||li>old.top)supportCells.set(key,{x:p.x,z:p.z,top:li});
+     }
+    }
     if(li%12===0){onProgress(Math.round((li+1)/layers.length*100));await new Promise(resolve=>setTimeout(resolve,0))}
    }
    const addSupportColumn=(x,z,start,top)=>{
