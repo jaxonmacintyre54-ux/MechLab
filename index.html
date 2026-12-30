@@ -72,6 +72,96 @@ input[type=color]{width:38px;height:25px;background:#333;border:1px solid #555;b
 #selection .mini{line-height:1.5}
 @media(max-width:850px){.layout{grid-template-columns:150px 1fr}.right.open{background:#303030f7;border:1px solid #555;border-radius:4px;width:min(310px,78vw);max-height:72vh}}
 @media(max-width:560px){.layout{grid-template-columns:108px 1fr}.app{grid-template-rows:48px 1fr}.actions button{font-size:8px;padding:6px}.right.open{width:min(300px,84vw);max-height:76vh}}
+
+/* Blender-style hard-edged editor pass */
+:root{
+ --bg:#1d1d1d;--panel:#292929;--panel2:#363636;--line:#171717;
+ --text:#dedede;--muted:#999;--cyan:#e58b32;--orange:#f08a24;
+}
+*{border-radius:0!important}
+body{background:#1d1d1d;color:#dedede;font-family:Inter,Roboto,Arial,sans-serif}
+.app{background:#1d1d1d}
+header{
+ background:#303030;border-bottom:1px solid #111;
+ box-shadow:0 1px 0 #414141 inset;padding:0 10px;gap:10px
+}
+.logo{font-weight:800;letter-spacing:1px;color:#eee}
+.logo span{color:#f08a24}
+.sub{color:#aaa;font-size:9px}
+.layout{background:#1d1d1d;gap:1px}
+aside{background:#292929;border:0;border-right:1px solid #111;padding:8px}
+aside.right{background:#292929;border:0;border-left:1px solid #111;padding:8px}
+.stage{background:#171717;border-left:1px solid #111;border-right:1px solid #111}
+button{
+ color:#ddd;background:#383838;border:1px solid #181818;
+ box-shadow:0 1px 0 #4b4b4b inset;
+ font-size:10px;font-weight:600;padding:6px 9px;
+}
+button:hover{background:#4a4a4a;border-color:#111;box-shadow:0 0 0 1px #e58b32}
+button.active{background:#59432f;border-color:#e58b32;color:#fff;box-shadow:0 0 0 1px #e58b32}
+button.primary{background:#e58b32;color:#171717;border-color:#a65d1d;box-shadow:0 1px 0 #ffb56d inset}
+.actions{gap:3px}
+.actions button{padding:6px 8px}
+.section{
+ color:#ddd;font-size:10px;letter-spacing:.7px;font-weight:750;
+ border:0;border-bottom:1px solid #484848;padding:7px 5px;
+ background:#323232;margin:5px -3px 8px
+}
+#parts{gap:3px}
+.part{
+ background:#353535;border:1px solid #191919;
+ box-shadow:0 1px 0 #4a4a4a inset;padding:7px 3px;
+}
+.part:hover{background:#484848;border-color:#e58b32}
+.part b{color:#e2e2e2;font-weight:600}
+.part small{color:#aaa}
+.part-search,input,select,textarea{
+ background:#202020!important;color:#e0e0e0!important;
+ border:1px solid #111!important;box-shadow:0 1px 0 #393939 inset;
+}
+.part-search:focus,input:focus,select:focus,textarea:focus{
+ outline:1px solid #e58b32!important;border-color:#e58b32!important
+}
+.category-row{gap:2px}
+.category-row button{background:#303030;padding:5px 7px}
+.layer-list{gap:2px}
+.stat{
+ background:#303030;border:1px solid #171717;
+ box-shadow:0 1px 0 #414141 inset;padding:8px
+}
+.stat label{color:#aaa}
+.stat strong{color:#f0f0f0}
+.row{color:#d5d5d5}
+.switch{border:1px solid #171717;background:#454545}
+.switch.on{background:#b66a28}
+input[type=range]{accent-color:#e58b32}
+.inspector-group{
+ background:#292929;border:0;border-top:1px solid #111;
+ border-bottom:1px solid #414141;margin:0 0 2px;overflow:hidden
+}
+.inspector-group>summary,.feature-panel>summary{
+ background:#343434;color:#e2e2e2;padding:8px 9px;
+ border-bottom:1px solid #171717;font-size:10px;letter-spacing:.45px
+}
+.inspector-group>summary:hover,.feature-panel>summary:hover{background:#414141}
+.inspector-group>summary:before,.feature-panel>summary:before{color:#e58b32}
+.feature-panel{
+ background:#252525;border:1px solid #111;
+ margin:7px 0;padding:0 7px 5px
+}
+.feature-panel>summary{background:#393939;margin:0 -7px 7px}
+.inspector-group .row{margin:7px 0}
+.inspector-group .toolrow button{min-height:27px}
+.chip,.help,.toast{
+ background:#303030;border:1px solid #111;color:#ddd;
+ box-shadow:0 1px 0 #484848 inset
+}
+#selection{border-top:1px solid #444;padding-top:7px}
+#selection .mini{color:#aaa}
+@media(max-width:850px){
+ aside.right{background:#292929;border:1px solid #111}
+}
+
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
