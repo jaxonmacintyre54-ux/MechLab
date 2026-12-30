@@ -107,8 +107,10 @@ function createPhysicsBody(item){
  const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
  const addCollider=(desc)=>{const c=physicsWorld.createCollider(desc,body);item.colliders.push(c);return c};
  if(type==='gear'){
-  // Gear teeth are rendered visually. Do not feed overlapping tooth boxes into
-  // the contact solver: the drivetrain below enforces the exact gear ratio.
+  // A sensor supplies realistic rotational inertia without tooth contacts
+  // fighting the ratio constraint and locking the gears.
+  const radius=(root.userData.teeth||12)*.06;
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.72)).setSensor(true).setMass(1.1));
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
   const v=sizes[type]||[.4,.2,.4];
