@@ -936,16 +936,23 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       }
       continue;
      }
-     const trunkRadius=nozzle*1.05,branchBase=nozzle*.9,branchTip=Math.max(.28,nozzle*.62);
-     // A shared trunk, clear of the model, supports all the diagonal branch tubes.
-     for(let li=0;li<=maxTop;li++)addRing(layers[li],root.x,root.z,trunkRadius);
+     const trunkBase=nozzle*1.25,trunkTop=nozzle*2.15;
+     const branchBase=nozzle*1.0,branchTip=nozzle*1.75;
+     // The common trunk gains width with height. Each branch also grows from
+     // a narrow merge point into a stronger contact end instead of staying a
+     // one-nozzle hairline.
+     for(let li=0;li<=maxTop;li++){
+      const u=maxTop?li/maxTop:1;
+      const trunkRadius=trunkBase+(trunkTop-trunkBase)*u;
+      addRing(layers[li],root.x,root.z,trunkRadius);
+     }
      for(const branch of branches){
       for(let li=branch.merge;li<=branch.target.top;li++){
        const u=branch.target.top===branch.merge?1:(li-branch.merge)/(branch.target.top-branch.merge);
        const x=root.x+(branch.tip.x-root.x)*u,z=root.z+(branch.tip.z-root.z)*u;
        if(regionContains({x,z},solidPolys[li])&&li<branch.target.top)continue;
        const r=branchBase+(branchTip-branchBase)*u;
-       if(Math.hypot(x-root.x,z-root.z)>trunkRadius*.55)addRing(layers[li],x,z,r);
+       if(Math.hypot(x-root.x,z-root.z)>trunkBase*.55)addRing(layers[li],x,z,r);
       }
      }
     }
