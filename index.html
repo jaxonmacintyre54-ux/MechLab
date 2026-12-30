@@ -77,7 +77,8 @@ const mat=(color,metal=.55,rough=.35)=>new THREE.MeshStandardMaterial({color,met
 const metal=mat(0x8fa4b0,.82,.28),dark=mat(0x263640,.75,.4),steel=mat(0xb9c8cf,.85,.22);
 function mesh(geo,material,parent,x=0,y=0,z=0){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function cylinderBetween(parent,a,b,r,material,radial=16){let v=new THREE.Vector3().subVectors(b,a),m=mesh(new THREE.CylinderGeometry(r,r,v.length(),radial),material,parent);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return m}
-function makeGear(root,r=null,teeth=12,toothLength=1){const g=new THREE.Group();root.add(g);const module=.12;r=module*teeth/2;g.userData.teeth=teeth;g.userData.radius=r;g.userData.module=module;g.userData.toothLength=toothLength;const gold=mat(palette.gear,.78,.25),rootR=r-1.25*module,outerR=r+module*toothLength,pitch=Math.PI*2/teeth;const shape=new THREE.Shape();const polar=(rad,a)=>new THREE.Vector2(Math.cos(a)*rad,Math.sin(a)*rad);const toothPoint=(rad,offset,a)=>new THREE.Vector2(rad*Math.cos(a)-offset*Math.sin(a),rad*Math.sin(a)+offset*Math.cos(a));const outline=[];for(let i=0;i<teeth;i++){const a=i*pitch,rootHalf=pitch*rootR*.31;outline.push(polar(rootR,a-rootHalf));for(let k=0;k<=5;k++){const u=k/5,rad=rootR+(outerR-rootR)*u,half=pitch*rad*.245;outline.push(toothPoint(rad,-half,a))}for(let k=5;k>=0;k--){const u=k/5,rad=rootR+(outerR-rootR)*u,half=pitch*rad*.245;outline.push(toothPoint(rad,half,a))}outline.push(polar(rootR,a+rootHalf))}shape.moveTo(outline[0].x,outline[0].y);for(let i=1;i<outline.length;i++)shape.lineTo(outline[i].x,outline[i].y);shape.closePath();const geo=new THREE.ExtrudeGeometry(shape,{depth:.22,steps:1,bevelEnabled:true,bevelSegments:1,bevelSize:.004,bevelThickness:.004,curveSegments:1});geo.translate(0,0,-.11);geo.rotateX(Math.PI/2);mesh(geo,gold,g,0,0,0);mesh(new THREE.CylinderGeometry(.22,.22,.25,40),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,32),steel,g,0,0,0);return g}
+function gearToothHalfAngle(rad,teeth,baseR,rootR){const pitch=Math.PI*2/teeth,pressure=20*Math.PI/180,inv20=Math.tan(pressure)-pressure,halfBase=Math.PI/(2*teeth)+inv20;if(rad<baseR){const t=Math.max(0,Math.min(1,(rad-rootR)/(baseR-rootR)));return halfBase+.035*(1-t)}const alpha=Math.acos(Math.max(-1,Math.min(1,baseR/rad))),inv=Math.tan(alpha)-alpha;return Math.max(.001,Math.PI/(2*teeth)+inv20-inv)}
+function makeGear(root,r=null,teeth=12,toothLength=1){const g=new THREE.Group();root.add(g);const module=.12;r=module*teeth/2;g.userData.teeth=teeth;g.userData.radius=r;g.userData.module=module;g.userData.toothLength=1;const gold=mat(palette.gear,.78,.25),rootR=r-1.25*module,baseR=r*Math.cos(20*Math.PI/180),outerR=r+module,pitch=Math.PI*2/teeth;const shape=new THREE.Shape(),polar=(rad,a)=>new THREE.Vector2(Math.cos(a)*rad,Math.sin(a)*rad),point=(rad,side,a)=>new THREE.Vector2(rad*Math.cos(a)-side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.sin(a),rad*Math.sin(a)+side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.cos(a)),outline=[];for(let i=0;i<teeth;i++){const a=i*pitch,rootHalf=gearToothHalfAngle(rootR,teeth,baseR,rootR);outline.push(polar(rootR,a-rootHalf));for(let k=1;k<=4;k++){const u=k/4,rad=rootR+(baseR-rootR)*u;outline.push(point(rad,-1,a))}for(let k=1;k<=10;k++){const u=k/10,rad=baseR+(outerR-baseR)*u;outline.push(point(rad,-1,a))}for(let k=10;k>=1;k--){const u=k/10,rad=baseR+(outerR-baseR)*u;outline.push(point(rad,1,a))}for(let k=4;k>=1;k--){const u=k/4,rad=rootR+(baseR-rootR)*u;outline.push(point(rad,1,a))}outline.push(polar(rootR,a+rootHalf))}shape.moveTo(outline[0].x,outline[0].y);for(let i=1;i<outline.length;i++)shape.lineTo(outline[i].x,outline[i].y);shape.closePath();const geo=new THREE.ExtrudeGeometry(shape,{depth:.22,steps:1,bevelEnabled:false,curveSegments:1});geo.translate(0,0,-.11);geo.rotateX(Math.PI/2);mesh(geo,gold,g,0,0,0);mesh(new THREE.CylinderGeometry(.22,.22,.25,40),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,32),steel,g,0,0,0);return g}
 function createVisual(type){let root=new THREE.Group(),c=mat(palette[type],.65,.32);
  switch(type){
  case'gear':{let g=makeGear(root,.72,12);g.userData.gearVisual=true;break;}
@@ -111,20 +112,24 @@ function createPhysicsBody(item){
  if(type==='gear'){
   // The hub is a non-contacting sensor. Individual tooth colliders below
   // are the only surfaces that can transmit torque between meshing gears.
-  const teeth=root.userData.teeth||12,module=.12,radius=module*teeth/2,toothLength=root.userData.toothLength||1;
-  // The gear hub/axle is deliberately a sensor: it cannot collide with its
-  // own teeth, shaft, or motor spindle. Only the tooth flanks transmit torque.
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.2,radius*.78)).setSensor(true).setMass(1.0));
-  const pitch=2*Math.PI*radius/teeth,rootR=radius-1.25*module,outerR=radius+module*toothLength;
-  const halfRadial=(outerR-rootR)*.5,centerRad=(outerR+rootR)*.5;
-  const halfTangential=pitch*centerRad*.215;
+  const teeth=root.userData.teeth||12,module=.12,radius=module*teeth/2,rootR=radius-1.25*module,baseR=radius*Math.cos(20*Math.PI/180),outerR=radius+module;
+  // A solid root disc stops opposing tooth tips at the designed root clearance.
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,rootR).setFriction(.28).setRestitution(0).setMass(.65));
+  // Hub is a sensor so shafts/axles do not interfere with gear mesh.
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.12,radius*.42)).setSensor(true).setMass(.1));
+  // Several short, flat-sided collider sections follow the involute flank.
+  // Their overlap makes a smooth-enough collision profile without rounded boxes.
+  const step=(outerR-rootR)/8;
   for(let i=0;i<teeth;i++){
    const a=i*Math.PI*2/teeth,rot=-a;
-   const tooth=RAPIER.ColliderDesc.cuboid(halfRadial,.105,halfTangential)
-    .setTranslation(Math.cos(a)*centerRad,0,Math.sin(a)*centerRad)
-    .setRotation({x:0,y:Math.sin(rot/2),z:0,w:Math.cos(rot/2)})
-    .setFriction(.08).setRestitution(.01).setMass(.018);
-   addCollider(tooth);
+   for(let j=0;j<8;j++){
+    const rMid=rootR+(j+.5)*step,halfAngle=gearToothHalfAngle(rMid,teeth,baseR,rootR);
+    const tooth=RAPIER.ColliderDesc.cuboid(step*.59,.105,Math.max(.006,rMid*halfAngle*.94))
+     .setTranslation(Math.cos(a)*rMid,0,Math.sin(a)*rMid)
+     .setRotation({x:0,y:Math.sin(rot/2),z:0,w:Math.cos(rot/2)})
+     .setFriction(.28).setRestitution(0).setMass(.003);
+    addCollider(tooth);
+   }
   }
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
@@ -142,7 +147,7 @@ function createPhysicsBody(item){
 }
 function rebuildPhysics(){
  if(!physicsReady)return;
- physicsWorld.free();physicsWorld=new RAPIER.World({x:0,y:-9.81,z:0});physicsWorld.timestep=1/120;
+ physicsWorld.free();physicsWorld=new RAPIER.World({x:0,y:-9.81,z:0});physicsWorld.timestep=1/240;
  const floorBody=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(100,.12,100).setTranslation(0,-.12,0).setFriction(1),floorBody);
  objects.forEach(o=>{o.body=null;o.anchor=null;createPhysicsBody(o)});
@@ -167,17 +172,17 @@ function updateUI(){
  const canDrive=['gear','wheel','shaft','crank','pulley','motor','lever'].includes(selected.type);
  s.className='';s.innerHTML=`${icon(selected.type)}<b>${d[1]}</b><div class="mini">${d[2]}</div>
  <div class="row"><span>Position X</span><b>${selected.root.position.x.toFixed(2)}</b></div><div class="row"><span>Position Z</span><b>${selected.root.position.z.toFixed(2)}</b></div>
- ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="row"><span>Tooth length</span><b id="toothLengthValue">${toothLength.toFixed(1)}×</b></div><input id="toothLengthInput" class="inspector-input" type="range" min="0.5" max="2.5" step="0.1" value="${toothLength}"><div class="mini">Longer teeth extend farther beyond the pitch circle. Pitch radius: ${(teeth*.06).toFixed(2)} units. Matching gears use the same 0.12 module; center distance = both pitch radii added.</div>`:''}
+ ${isGear?`<div class="section">GEAR ATTRIBUTES</div><div class="row"><span>Teeth count</span><b id="teethValue">${teeth}</b></div><input id="teethInput" class="inspector-input" type="range" min="6" max="32" step="1" value="${teeth}"><div class="mini">Standard 20° involute teeth · 0.12 module · fixed addendum and root clearance. Pitch radius: ${(teeth*.06).toFixed(2)} units. Matching gears mesh at the sum of their pitch radii.</div>`:''}
  ${canDrive?`<div class="section">MOTOR / DRIVE</div><div class="row"><span>Powered axle</span><input id="motorToggle" type="checkbox" ${selected.motor?'checked':''}></div><div class="row"><span>Torque</span><b id="torqueValue">${(selected.motorTorque||3).toFixed(1)} Nm</b></div><input id="torqueInput" class="inspector-input" type="range" min="0.5" max="12" step="0.5" value="${selected.motorTorque||3}"><div class="mini">Enable a gear motor before PLAY. Real tooth colliders transfer torque through contact; tooth spacing and alignment matter.</div>`:''}
  <div class="section">PART TOOLS</div><div class="toolrow"><button id="rotate">↻ Rotate 15°</button><button id="duplicatePart">COPY</button></div><div class="toolrow"><button id="delete" style="color:#ff9b9f">Remove part</button></div>`;
- if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12,len=selected.root.userData.toothLength||1;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,null,n,len);visual.userData.gearVisual=true;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory();document.getElementById('toothLengthInput').oninput=e=>{let n=+e.target.value;selected.root.userData.toothLength=n;document.getElementById('toothLengthValue').textContent=n.toFixed(1)+'×';rebuildGear()};document.getElementById('toothLengthInput').onchange=()=>pushHistory()}
+ if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,null,n,1);visual.userData.gearVisual=true;selected.root.userData.toothLength=1;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  if(canDrive){document.getElementById('motorToggle').onchange=e=>{selected.motor=e.target.checked;pushHistory();showToast(e.target.checked?'Motor enabled for this part':'Motor disabled')};document.getElementById('torqueInput').oninput=e=>{selected.motorTorque=+e.target.value;document.getElementById('torqueValue').textContent=selected.motorTorque.toFixed(1)+' Nm'};document.getElementById('torqueInput').onchange=()=>pushHistory()}
  document.getElementById('rotate').onclick=()=>{selected.root.rotation.y+=Math.PI/12;syncPhysicsFromScene(selected);pushHistory();drawOnce()};
  document.getElementById('duplicatePart').onclick=()=>duplicateSelected();
  document.getElementById('delete').onclick=()=>deleteSelected();
 }
 function gearRadius(item){return .06*(item.root.userData.teeth||12)}
-function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity,bestGear=null;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){const desired=gearRadius(item)+gearRadius(o)+.012,err=Math.abs(d-desired);if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={other:o,line:Math.atan2(dz,dx)}}}else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(bestGear){const other=bestGear.other,line=bestGear.line,n=item.root.userData.teeth||12,no=other.root.userData.teeth||12,pitchN=2*Math.PI/n,pitchO=2*Math.PI/no;const nearestTooth=Math.round((line+other.root.rotation.y)/pitchO)*pitchO-other.root.rotation.y;const phaseError=nearestTooth-line;item.root.rotation.y=pitchN*.5-(line+Math.PI+phaseError)}else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
+function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity,bestGear=null;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){const desired=gearRadius(item)+gearRadius(o),err=Math.abs(d-desired);if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={other:o,line:Math.atan2(dz,dx)}}}else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(bestGear){const other=bestGear.other,line=bestGear.line,n=item.root.userData.teeth||12,no=other.root.userData.teeth||12,pitchN=2*Math.PI/n,pitchO=2*Math.PI/no;const nearestTooth=Math.round((line+other.root.rotation.y)/pitchO)*pitchO-other.root.rotation.y;const phaseError=nearestTooth-line;item.root.rotation.y=pitchN*.5-(line+Math.PI+phaseError)}else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
 
 function setMode(m){
  if(m==='play'&&!physicsReady){showToast('Physics engine is still loading');return}
