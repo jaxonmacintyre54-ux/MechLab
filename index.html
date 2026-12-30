@@ -739,7 +739,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
    if(out.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.z)))return null;
    return out;
   };
-  for(const poly of polys)for(let wi=0;wi<wallCount;wi++){const inset=insetPolygon(poly,nozzle*(wi+.5));if(!inset||inset.length<3)break;paths.push({kind:'wall',pts:inset})}
+  for(const poly of polys){paths.push({kind:'wall',pts:poly});for(let wi=1;wi<wallCount;wi++){const inset=insetPolygon(poly,nozzle*wi);if(!inset||inset.length<3)break;const area=Math.abs(inset.reduce((a,p,i)=>{const q=inset[(i+1)%inset.length];return a+p.x*q.z-q.x*p.z},0));if(area<nozzle*nozzle*2)break;paths.push({kind:'wall',pts:inset})}}
   if(infillPct>0&&polys.length){
    const gap=Math.max(nozzle*1.15,nozzle*100/infillPct);
    let angles=pattern==='grid'?[0,Math.PI/2]:pattern==='triangles'?[0,Math.PI/3,2*Math.PI/3]:pattern==='honeycomb'?[0,Math.PI/3,2*Math.PI/3]:pattern==='gyroid'?[Math.PI/4,-Math.PI/4]:[li%2?Math.PI/2:0];
@@ -756,25 +756,24 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     }
    }
   }
-  // Supports are projected down from contour points that are not carried by the preceding layer.
-  if(supportMode!=='none'&&li>0&&polys.length){
-   const supportPts=[],reach=layerH/Math.tan(overhang*Math.PI/180),edgeTol=Math.max(nozzle*.55,reach);
-   const carried=(p,poly)=>{if(pointIn(p,poly))return true;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;if(Math.hypot(p.x-ex,p.z-ez)<=edgeTol)return true}return false};
-   for(const poly of polys){const stride=Math.max(2,Math.floor(poly.length/18));for(let k=0;k<poly.length;k+=stride){const p=poly[k];if(!previousPolys.some(q=>carried(p,q)))supportPts.push(p)}}
-   const uniq=new Map();for(const p of supportPts)uniq.set(Math.round(p.x/Math.max(nozzle*3,1))+','+Math.round(p.z/Math.max(nozzle*3,1)),p);
-   for(const p of uniq.values()){
-    const radius=supportMode==='tree'?nozzle*(1.1+li/count*.7):nozzle*1.7;
-    if(supportMode==='tree'){const leanX=(p.x-centerX)*.035,leanZ=(p.z-centerZ)*.035;paths.push({kind:'support',pts:[{x:p.x-leanX-radius,z:p.z-leanZ},{x:p.x+leanX+radius,z:p.z+leanZ}]});}
-    else{paths.push({kind:'support',pts:[{x:p.x-radius,z:p.z},{x:p.x+radius,z:p.z}]});paths.push({kind:'support',pts:[{x:p.x,z:p.z-radius},{x:p.x,z:p.z+radius}]});}
-   }
-  }
+
   layers.push({y,paths});
   previousPolys=polys;
   if(li%8===7){onProgress(Math.round((li+1)/count*100));await new Promise(resolve=>setTimeout(resolve,0))}
  }
+  if(supportMode!=='none'){
+   const supportColumns=[];
+   const isCarried=(p,polysBelow)=>polysBelow.some(poly=>{if(pointIn(p,poly))return true;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;if(Math.hypot(p.x-ex,p.z-ez)<=nozzle*.8)return true}return false});
+   for(let li=1;li<layers.length;li++){
+    const current=layers[li],below=layers[li-1],contours=current.paths.filter(p=>p.kind==='wall'&&p.pts.length>=3);
+    for(const contour of contours){const poly=contour.pts,stride=Math.max(1,Math.floor(poly.length/32));for(let k=0;k<poly.length;k+=stride){const a=poly[k],b=poly[(k+1)%poly.length],mid={x:(a.x+b.x)/2,z:(a.z+b.z)/2};for(const p of [a,mid])if(!isCarried(p,below.paths.filter(q=>q.kind==='wall').map(q=>q.pts)))supportColumns.push({x:p.x,z:p.z,top:li});}}
+   }
+   const unique=new Map();for(const p of supportColumns)unique.set(Math.round(p.x/(nozzle*2))+','+Math.round(p.z/(nozzle*2))+','+p.top,p);
+   for(const p of unique.values())for(let li=0;li<=p.top;li++){const layer=layers[li],radius=nozzle*(supportMode==='tree'?1.25:1.7),dx=supportMode==='tree'?(p.x-centerX)*.012:0,dz=supportMode==='tree'?(p.z-centerZ)*.012:0;layer.paths.push({kind:'support',pts:[{x:p.x-dx-radius,z:p.z-dz},{x:p.x+dx+radius,z:p.z+dz}]});if(supportMode!=='tree')layer.paths.push({kind:'support',pts:[{x:p.x,z:p.z-radius},{x:p.x,z:p.z+radius}]});}
+  }
  if(!layers.some(l=>l.paths.some(p=>p.kind==='wall')))throw Error('Could not form closed layer outlines. Check that the model is a closed solid.');
  const totalLen=layers.reduce((n,l)=>n+l.paths.reduce((a,p)=>a+p.pts.reduce((q,v,i)=>i?q+Math.hypot(v.x-p.pts[i-1].x,v.z-p.pts[i-1].z):q,0),0),0),filamentLen=totalLen*layerH*nozzle/(Math.PI*(filament/2)**2),timeMin=totalLen/(speed*60)+layers.length*.12;
- let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; One contour shell; '+pattern+' infill; supports: '+supportMode+'\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
+ let gcode='; MECH LAB experimental slicer\n; Scene scale: '+unitScale+' mm per scene unit\n; Generic Marlin-style output - verify printer compatibility\n; Wall thickness: '+wallThickness+' mm; '+pattern+' infill; supports: '+supportMode+'\n; Layer height: '+layerH+' mm\n; Nozzle: '+nozzle+' mm\n; Infill: '+infillPct+'%\nG21\nG90\nM82\nG28\nM104 S205\nM140 S60\nM109 S205\nM190 S60\nG92 E0\n';
  let E=0;const fArea=Math.PI*(filament/2)**2,flow=nozzle*layerH/fArea;
  for(let li=0;li<layers.length;li++){const L=layers[li];gcode+='\n;LAYER:'+li+'\nG0 Z'+(L.y-minY+layerH/2).toFixed(3)+' F900\n';for(const path of L.paths){if(path.pts.length<2)continue;const first=path.pts[0],fx=(first.x-centerX+110).toFixed(3),fy=(first.z-centerZ+110).toFixed(3);gcode+='G0 X'+fx+' Y'+fy+' F9000\n';for(let j=1;j<path.pts.length+(path.kind==='wall'?1:0);j++){const p=path.pts[j%path.pts.length],prev=path.pts[(j-1)%path.pts.length],len=Math.hypot(p.x-prev.x,p.z-prev.z);E+=len*flow;gcode+='G1 X'+(p.x-centerX+110).toFixed(3)+' Y'+(p.z-centerZ+110).toFixed(3)+' E'+E.toFixed(5)+' F'+Math.round(speed*60)+'\n'}}}
  gcode+='\nG1 E-1.0 F1800\nG0 Z'+(maxY-minY+8).toFixed(2)+' F900\nM104 S0\nM140 S0\nM84\n; End MECH LAB\n';
