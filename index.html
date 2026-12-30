@@ -408,7 +408,7 @@ function createPhysicsBody(item){
   for(let i=0;i<segments;i++){const a=i*Math.PI*2/segments,x=Math.cos(a)*bandCenter,z=Math.sin(a)*bandCenter,yaw=-a,q={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},halfTang=Math.PI*2*bandCenter/segments*.58;addCollider(RAPIER.ColliderDesc.cuboid(bandHalf,face*.5,halfTang).setTranslation(x,0,z).setRotation(q).setFriction(baseFriction).setRestitution(item.bounce??0).setMass(mass*.8/segments))}
   const pitch=2*Math.PI/teeth,verticesFor=(a)=>{const pts=[],baseHalf=module*.78,tipHalf=module*.55;for(const [r,t] of [[rootR,-baseHalf],[tipR,-tipHalf],[tipR,tipHalf],[rootR,baseHalf]])pts.push([Math.cos(a)*r-Math.sin(a)*t,Math.sin(a)*r+Math.cos(a)*t]);const v=[];for(const [x,z] of pts)v.push(x,-face*.5,z,x,face*.5,z);return new Float32Array(v)};
   for(let i=0;i<teeth;i++){const hull=RAPIER.ColliderDesc.convexHull(verticesFor(i*pitch));if(hull)addCollider(hull.setFriction(baseFriction).setRestitution(item.bounce??0).setMass(mass*.2/teeth))}
-}else if(type==='wheel'){
+}else if(['worm','driveshaft','conveyorRoller','crankshaft'].includes(type)){const scale=item.scale||1,fx=item.featureEffects||{},rot={x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2},spec=type==='worm'?[.2,.95]:type==='conveyorRoller'?[.38,.65]:type==='crankshaft'?[.12,.9]:[.11,.85];addCollider(RAPIER.ColliderDesc.cylinder(spec[1]*scale,spec[0]*scale).setRotation(rot).setFriction((item.friction??.7)*(fx.frictionFactor??1)).setMass((item.mass||1)*(fx.massFactor??1)));}else if(type==='wheel'){
   const rot={x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2},scale=item.scale||1,fx=item.featureEffects||{};
   addCollider(RAPIER.ColliderDesc.cylinder(.18*scale*(fx.scaleX||1),.69*scale*Math.sqrt((fx.scaleY||1)*(fx.scaleZ||1))).setRotation(rot).setFriction((item.friction??.95)*(fx.frictionFactor??1)).setRestitution(fx.bounce??item.bounce??.02).setMass((item.mass||1)*(fx.massFactor??1)));
  }else{
@@ -417,11 +417,16 @@ function createPhysicsBody(item){
   addCollider(RAPIER.ColliderDesc.cuboid(...v).setSensor(type==='motor'||type==='shaft'||type==='bearing').setFriction((item.friction??(type==='pulley'?.95:.72))*(fx.frictionFactor??1)).setRestitution(fx.bounce??item.bounce??.01).setMass((item.mass||1)*(fx.massFactor??1)));
  }
  if(!fixed){
-  const rotary=isGearType(type)||['wheel','shaft','worm','driveshaft','conveyorRoller','lever','hinge','crank','crankshaft','pulley','motor','flywheel','fan','propeller','cam','sprocket','timingPulley','ratchet','clutch','brakeDisc','coupling'].includes(type);
+  const rotary=isGearType(type)||['wheel','shaft','worm','driveshaft','conveyorRoller','lever','hinge','crank','crankshaft','pulley','motor','flywheel','fan','propeller','cam','sprocket','timingPulley','ratchet','clutch','brakeDisc','coupling','planetaryCarrier'].includes(type);
   if(rotary){
    const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,p.y+.12,p.z));
    const axis=['wheel','shaft','worm','driveshaft','conveyorRoller','crankshaft'].includes(type)?{x:1,y:0,z:0}:{x:0,y:1,z:0};
    physicsWorld.createImpulseJoint(RAPIER.JointData.revolute({x:0,y:0,z:0},{x:0,y:0,z:0},axis),anchor,body,true);
+   item.anchor=anchor;
+  }else if(['slider','piston','spring','camFollower','linearActuator','gasSpring','shockAbsorber','damper'].includes(type)){
+   const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,p.y+.12,p.z));
+   const axis=type==='slider'?{x:1,y:0,z:0}:{x:0,y:1,z:0};
+   physicsWorld.createImpulseJoint(RAPIER.JointData.prismatic({x:0,y:0,z:0},{x:0,y:0,z:0},axis),anchor,body,true);
    item.anchor=anchor;
   }
  }
@@ -504,10 +509,10 @@ function updateUI(){
    const summary=document.createElement('summary');summary.textContent=heading;s.insertBefore(propertyPanel,node);propertyPanel.appendChild(summary);node.remove();
   }else if(propertyPanel){propertyPanel.appendChild(node)}
  }
- if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=makeGear(selected.root,null,n,1);visual.userData.gearVisual=true;selected.root.userData.toothLength=1;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory()}
+ if(isGear){const rebuildGear=()=>{let n=selected.root.userData.teeth||12;let old=selected.root.children.find(c=>c.userData.gearVisual);if(old)selected.root.remove(old);let visual=selected.type==='internalGear'?makeInternalGear(selected.root,n):makeGear(selected.root,null,n,1);visual.userData.gearVisual=true;selected.root.userData.toothLength=1;rebuildPhysics();drawOnce()};document.getElementById('teethInput').oninput=e=>{let n=+e.target.value;selected.root.userData.teeth=n;document.getElementById('teethValue').textContent=n;rebuildGear()};document.getElementById('teethInput').onchange=()=>pushHistory()}
  s.querySelectorAll('[data-feature]').forEach(input=>{const key=input.dataset.feature,spec=(partFeatureDefs[selected.type]||[]).find(f=>f[0]===key),value=document.getElementById('featureValue_'+key);input.oninput=e=>{selected.features[key]=+e.target.value;if(value)value.textContent=Number(e.target.value).toFixed(spec[4]<1?2:1)+' '+spec[2];applyPartFeatures(selected);if(isGearType(selected.type))rebuildGearVisual(selected);drawOnce()};input.onchange=()=>{rebuildPhysics();pushHistory()}});
  document.getElementById('massInput').oninput=e=>{selected.mass=+e.target.value;document.getElementById('massValue').textContent=selected.mass.toFixed(2)+' kg'};document.getElementById('massInput').onchange=()=>{rebuildPhysics();pushHistory()};document.getElementById('frictionInput').oninput=e=>{selected.friction=+e.target.value;document.getElementById('frictionValue').textContent=selected.friction.toFixed(2)};document.getElementById('frictionInput').onchange=()=>{rebuildPhysics();pushHistory()};
- const rebuildAttr=()=>{applyPartFeatures(selected);applyPartAppearance(selected);if(selected.type==='gear')rebuildGearVisual(selected);rebuildPhysics();drawOnce();pushHistory()};
+ const rebuildAttr=()=>{applyPartFeatures(selected);applyPartAppearance(selected);if(isGearType(selected.type))rebuildGearVisual(selected);rebuildPhysics();drawOnce();pushHistory()};
  document.getElementById('scaleInput').oninput=e=>{selected.scale=+e.target.value;applyPartFeatures(selected);document.getElementById('scaleValue').textContent=selected.scale.toFixed(2)+'×';drawOnce()};document.getElementById('scaleInput').onchange=rebuildAttr;
  for(const [id,field,display,suffix] of [['bounceInput','bounce','bounceValue',''],['linearDampingInput','linearDamping','linearDampingValue',''],['angularDampingInput','angularDamping','angularDampingValue',''],['gravityInput','gravityScale','gravityValue','×']]){const el=document.getElementById(id);el.oninput=e=>{selected[field]=+e.target.value;document.getElementById(display).textContent=selected[field].toFixed(2)+suffix};el.onchange=()=>{rebuildPhysics();pushHistory()}}
  document.getElementById('lockInput').onchange=e=>{selected.locked=e.target.checked;rebuildPhysics();pushHistory();showToast(selected.locked?'Part locked in place':'Part unlocked')};
@@ -541,7 +546,7 @@ function alignGearPhase(item,other,line){
  rotation=((rotation%pitchN)+pitchN)%pitchN;
  item.root.rotation.y=rotation;
 }
-function alignInternalGearPhase(external,ring,line){const extN=external.root.userData.teeth||12,ringN=ring.root.userData.teeth||24,extPitch=2*Math.PI/extN,ringPitch=2*Math.PI/ringN,externalFacing=external===ring?line:line+Math.PI,ringFacing=external===ring?line+Math.PI:line;const eIndex=Math.round(externalFacing/extPitch-.5),rIndex=Math.round(ringFacing/ringPitch);external.root.rotation.y=externalFacing-(eIndex+.5)*extPitch;ring.root.rotation.y=ringFacing-rIndex*ringPitch}
+function alignInternalGearPhase(external,ring,ringToExternal){const extN=external.root.userData.teeth||12,ringN=ring.root.userData.teeth||24,extPitch=2*Math.PI/extN,ringPitch=2*Math.PI/ringN,externalFacing=ringToExternal+Math.PI,ringFacing=ringToExternal,eIndex=Math.round(externalFacing/extPitch-.5),rIndex=Math.round(ringFacing/ringPitch);external.root.rotation.y=externalFacing-(eIndex+.5)*extPitch;ring.root.rotation.y=ringFacing-rIndex*ringPitch}
 function snapObject(item){
  const p=item.root.position;
  if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
@@ -563,7 +568,7 @@ function snapObject(item){
  }
  if(best&&bestD<.85){
   p.x=best.x;p.z=best.z;
-  if(bestGear){if(bestGear.kind==='external')alignGearPhase(item,bestGear.other,bestGear.line);else alignInternalGearPhase(item.type==='internalGear'?bestGear.other:item,item.type==='internalGear'?item:bestGear.other,bestGear.line)}
+  if(bestGear){if(bestGear.kind==='external')alignGearPhase(item,bestGear.other,bestGear.line);else if(item.type==='internalGear')alignInternalGearPhase(bestGear.other,item,bestGear.line+Math.PI);else alignInternalGearPhase(item,bestGear.other,bestGear.line)}
   else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
  }
 }
@@ -597,14 +602,14 @@ function simulate(dt,t){
  physicsAccumulator=Math.min(physicsAccumulator+dt*simulationSpeed,.4);const step=1/240;
  while(physicsAccumulator>=step){
   const drivenBindings=new Set();
-  for(const item of objects){if(!item.motor||!item.body)continue;if(item.bindId){if(drivenBindings.has(item.bindId))continue;drivenBindings.add(item.bindId);const pair=objects.filter(o=>o.bindId===item.bindId&&o.body);const driver=pair.find(o=>o.motor)||item;if(driver!==item)continue}const torque=Math.min(20,Math.max(.5,item.motorTorque||3))*(item.motorDirection||1)*(item.featureEffects?.torqueFactor??1);const impulse=['wheel','shaft'].includes(item.type)?{x:torque*step,y:0,z:0}:{x:0,y:torque*step,z:0};item.body.applyTorqueImpulse(impulse,true)}
+  for(const item of objects){if(!item.motor||!item.body)continue;if(item.bindId){if(drivenBindings.has(item.bindId))continue;drivenBindings.add(item.bindId);const pair=objects.filter(o=>o.bindId===item.bindId&&o.body);const driver=pair.find(o=>o.motor)||item;if(driver!==item)continue}const torque=Math.min(20,Math.max(.5,item.motorTorque||3))*(item.motorDirection||1)*(item.featureEffects?.torqueFactor??1);const impulse=['wheel','shaft','worm','driveshaft','conveyorRoller','crankshaft'].includes(item.type)?{x:torque*step,y:0,z:0}:{x:0,y:torque*step,z:0};item.body.applyTorqueImpulse(impulse,true)}
   for(const item of objects){if(item.type==='spring'&&item.body){const p=item.body.translation(),v=item.body.linvel(),rest=(item.restY??0)+.12-(item.featureEffects?.preload||0),dy=p.y-rest;item.body.applyImpulse({x:0,y:-(item.springStiffness??18)*(item.featureEffects?.springStiffnessFactor??1)*dy*step-(item.springDamping??2.6)*(item.featureEffects?.springDampingFactor??1)*v.y*step,z:0},true)}if((item.featureEffects?.returnTorque||0)>0&&item.body&&['lever','hinge','cam'].includes(item.type)){const delta=Math.atan2(Math.sin(item.root.rotation.y-(item.root.userData.baseRot||0)),Math.cos(item.root.rotation.y-(item.root.userData.baseRot||0)));item.body.applyTorqueImpulse({x:0,y:-delta*item.featureEffects.returnTorque*step,z:0},true)}if((item.featureEffects?.actuatorForce||0)>0&&item.body&&item.type==='piston')item.body.applyImpulse({x:0,y:item.featureEffects.actuatorForce*step,z:0},true)}
   physicsWorld.timestep=step;physicsWorld.step();
   for(const item of objects){if(!item.motor||!item.body||!item.maxRPM)continue;const limit=item.maxRPM*(item.featureEffects?.rpmFactor??1)*Math.PI/30,w=item.body.angvel(),axis=['wheel','shaft'].includes(item.type)?'x':'y',speed=w[axis];if(Math.abs(speed)>limit){const capped={x:0,y:0,z:0};capped[axis]=Math.sign(speed)*limit;item.body.setAngvel(capped,true)}}
   physicsAccumulator-=step;
  }
  for(const item of objects){if(!item.body||item.body.isFixed())continue;const p=item.body.translation(),q=item.body.rotation();item.root.position.set(p.x,p.y-.12,p.z);item.root.quaternion.set(q.x,q.y,q.z,q.w)}
- if(selected?.body){const w=selected.body.angvel();const rpm=Math.round(Math.abs(w.y)*60/(Math.PI*2));const el=document.getElementById('simState');if(el)el.textContent=`RUNNING · ${rpm} RPM`}
+ if(selected?.body){const w=selected.body.angvel(),axis=['wheel','shaft','worm','driveshaft','conveyorRoller','crankshaft'].includes(selected.type)?'x':'y';const rpm=Math.round(Math.abs(w[axis])*60/(Math.PI*2));const el=document.getElementById('simState');if(el)el.textContent=`RUNNING · ${rpm} RPM`}
 }
 
 function showToast(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>el.classList.remove('show'),1700)}
