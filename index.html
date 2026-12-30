@@ -114,23 +114,26 @@ function createPhysicsBody(item){
   // One convex collider per complete tooth: no stack of little box corners
   // for the solver to catch on. The hull uses the same involute flank points
   // as the visible tooth and includes a small, deliberate backlash.
-  const teeth=root.userData.teeth||12,module=.12,radius=module*teeth/2,rootR=radius-1.25*module,baseR=radius*Math.cos(20*Math.PI/180),outerR=radius+module;
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,rootR).setFriction(.12).setRestitution(0).setMass(.65));
+  const teeth=root.userData.teeth||12,module=.12,radius=module*teeth/2,rootR=radius-1.25*module,baseR=radius*Math.cos(20*Math.PI/180),outerR=radius+module*.90;
+  // Give the physics teeth real backlash instead of exact zero-clearance contact.
+  // Slightly shorter tips and narrower flanks stop adjacent convex hulls wedging.
+  const physicsHalf=(rad)=>Math.max(.001,gearToothHalfAngle(rad,teeth,baseR,rootR)-.018);
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,rootR-.008).setFriction(.035).setRestitution(0).setMass(.65));
   addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.12,radius*.42)).setSensor(true).setMass(.1));
   const pitch=2*Math.PI/teeth;
   for(let i=0;i<teeth;i++){
    const a=i*pitch,profile=[];
-   const point=(rad,side)=>[rad*Math.cos(a)-side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.sin(a),rad*Math.sin(a)+side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.cos(a)];
-   profile.push([rootR*Math.cos(a-gearToothHalfAngle(rootR,teeth,baseR,rootR)),rootR*Math.sin(a-gearToothHalfAngle(rootR,teeth,baseR,rootR))]);
+   const point=(rad,side)=>[rad*Math.cos(a)-side*rad*physicsHalf(rad)*Math.sin(a),rad*Math.sin(a)+side*rad*physicsHalf(rad)*Math.cos(a)];
+   profile.push([rootR*Math.cos(a-physicsHalf(rootR)),rootR*Math.sin(a-physicsHalf(rootR))]);
    for(let k=1;k<=8;k++)profile.push(point(rootR+(baseR-rootR)*k/8,-1));
    for(let k=1;k<=12;k++)profile.push(point(baseR+(outerR-baseR)*k/12,-1));
    for(let k=11;k>=0;k--)profile.push(point(baseR+(outerR-baseR)*k/12,1));
    for(let k=7;k>=1;k--)profile.push(point(rootR+(baseR-rootR)*k/8,1));
-   profile.push([rootR*Math.cos(a+gearToothHalfAngle(rootR,teeth,baseR,rootR)),rootR*Math.sin(a+gearToothHalfAngle(rootR,teeth,baseR,rootR))]);
+   profile.push([rootR*Math.cos(a+physicsHalf(rootR)),rootR*Math.sin(a+physicsHalf(rootR))]);
    const vertices=[];
    for(const [x,z] of profile){vertices.push(x,-.105,z,x,.105,z)}
    const hull=RAPIER.ColliderDesc.convexHull(new Float32Array(vertices));
-   if(hull)addCollider(hull.setFriction(.12).setRestitution(0).setMass(.002));
+   if(hull)addCollider(hull.setFriction(.035).setRestitution(0).setMass(.002));
   }
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
@@ -249,7 +252,7 @@ function snapObject(item){
   if(o===item)continue;
   const dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);
   if(item.type==='gear'&&o.type==='gear'){
-   const desired=gearRadius(item)+gearRadius(o),err=Math.abs(d-desired);
+   const desired=gearRadius(item)+gearRadius(o)+.018,err=Math.abs(d-desired);
    if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={other:o,line:Math.atan2(dz,dx)}}
   }else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}
  }
