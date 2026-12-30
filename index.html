@@ -77,7 +77,7 @@ const mat=(color,metal=.55,rough=.35)=>new THREE.MeshStandardMaterial({color,met
 const metal=mat(0x8fa4b0,.82,.28),dark=mat(0x263640,.75,.4),steel=mat(0xb9c8cf,.85,.22);
 function mesh(geo,material,parent,x=0,y=0,z=0){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function cylinderBetween(parent,a,b,r,material,radial=16){let v=new THREE.Vector3().subVectors(b,a),m=mesh(new THREE.CylinderGeometry(r,r,v.length(),radial),material,parent);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());return m}
-function gearToothHalfAngle(rad,teeth,baseR,rootR){const pitch=Math.PI*2/teeth,pressure=20*Math.PI/180,inv20=Math.tan(pressure)-pressure,halfBase=Math.PI/(2*teeth)+inv20;if(rad<baseR){const t=Math.max(0,Math.min(1,(rad-rootR)/(baseR-rootR)));return halfBase+.035*(1-t)}const alpha=Math.acos(Math.max(-1,Math.min(1,baseR/rad))),inv=Math.tan(alpha)-alpha;return Math.max(.001,Math.PI/(2*teeth)+inv20-inv)}
+function gearToothHalfAngle(rad,teeth,baseR,rootR){const pressure=20*Math.PI/180,inv20=Math.tan(pressure)-pressure,halfBase=Math.PI/(2*teeth)+inv20;let half;if(rad<baseR){const t=Math.max(0,Math.min(1,(rad-rootR)/(baseR-rootR)));half=halfBase+.035*(1-t)}else{const alpha=Math.acos(Math.max(-1,Math.min(1,baseR/rad))),inv=Math.tan(alpha)-alpha;half=Math.PI/(2*teeth)+inv20-inv}return Math.max(.001,half-.006)}
 function makeGear(root,r=null,teeth=12,toothLength=1){const g=new THREE.Group();root.add(g);const module=.12;r=module*teeth/2;g.userData.teeth=teeth;g.userData.radius=r;g.userData.module=module;g.userData.toothLength=1;const gold=mat(palette.gear,.78,.25),rootR=r-1.25*module,baseR=r*Math.cos(20*Math.PI/180),outerR=r+module,pitch=Math.PI*2/teeth;const shape=new THREE.Shape(),polar=(rad,a)=>new THREE.Vector2(Math.cos(a)*rad,Math.sin(a)*rad),point=(rad,side,a)=>new THREE.Vector2(rad*Math.cos(a)-side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.sin(a),rad*Math.sin(a)+side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.cos(a)),outline=[];for(let i=0;i<teeth;i++){const a=i*pitch,rootHalf=gearToothHalfAngle(rootR,teeth,baseR,rootR);outline.push(polar(rootR,a-rootHalf));for(let k=1;k<=4;k++){const u=k/4,rad=rootR+(baseR-rootR)*u;outline.push(point(rad,-1,a))}for(let k=1;k<=10;k++){const u=k/10,rad=baseR+(outerR-baseR)*u;outline.push(point(rad,-1,a))}for(let k=10;k>=1;k--){const u=k/10,rad=baseR+(outerR-baseR)*u;outline.push(point(rad,1,a))}for(let k=4;k>=1;k--){const u=k/4,rad=rootR+(baseR-rootR)*u;outline.push(point(rad,1,a))}outline.push(polar(rootR,a+rootHalf))}shape.moveTo(outline[0].x,outline[0].y);for(let i=1;i<outline.length;i++)shape.lineTo(outline[i].x,outline[i].y);shape.closePath();const geo=new THREE.ExtrudeGeometry(shape,{depth:.22,steps:1,bevelEnabled:false,curveSegments:1});geo.translate(0,0,-.11);geo.rotateX(Math.PI/2);mesh(geo,gold,g,0,0,0);mesh(new THREE.CylinderGeometry(.22,.22,.25,40),dark,g,0,0,0);mesh(new THREE.CylinderGeometry(.1,.1,.27,32),steel,g,0,0,0);return g}
 function createVisual(type){let root=new THREE.Group(),c=mat(palette[type],.65,.32);
  switch(type){
@@ -110,26 +110,26 @@ function createPhysicsBody(item){
  const body=physicsWorld.createRigidBody(desc);item.body=body;item.anchor=null;item.colliders=[];
  const addCollider=(desc)=>{const c=physicsWorld.createCollider(desc,body);item.colliders.push(c);return c};
  if(type==='gear'){
-  // The hub is a non-contacting sensor. Individual tooth colliders below
-  // are the only surfaces that can transmit torque between meshing gears.
+  // One convex collider per complete tooth: no stack of little box corners
+  // for the solver to catch on. The hull uses the same involute flank points
+  // as the visible tooth and includes a small, deliberate backlash.
   const teeth=root.userData.teeth||12,module=.12,radius=module*teeth/2,rootR=radius-1.25*module,baseR=radius*Math.cos(20*Math.PI/180),outerR=radius+module;
-  // A solid root disc stops opposing tooth tips at the designed root clearance.
-  addCollider(RAPIER.ColliderDesc.cylinder(.105,rootR).setFriction(.28).setRestitution(0).setMass(.65));
-  // Hub is a sensor so shafts/axles do not interfere with gear mesh.
+  addCollider(RAPIER.ColliderDesc.cylinder(.105,rootR).setFriction(.12).setRestitution(0).setMass(.65));
   addCollider(RAPIER.ColliderDesc.cylinder(.105,Math.max(.12,radius*.42)).setSensor(true).setMass(.1));
-  // Several short, flat-sided collider sections follow the involute flank.
-  // Their overlap makes a smooth-enough collision profile without rounded boxes.
-  const step=(outerR-rootR)/8;
+  const pitch=2*Math.PI/teeth;
   for(let i=0;i<teeth;i++){
-   const a=i*Math.PI*2/teeth,rot=-a;
-   for(let j=0;j<8;j++){
-    const rMid=rootR+(j+.5)*step,halfAngle=gearToothHalfAngle(rMid,teeth,baseR,rootR);
-    const tooth=RAPIER.ColliderDesc.cuboid(step*.59,.105,Math.max(.006,rMid*halfAngle*.94))
-     .setTranslation(Math.cos(a)*rMid,0,Math.sin(a)*rMid)
-     .setRotation({x:0,y:Math.sin(rot/2),z:0,w:Math.cos(rot/2)})
-     .setFriction(.28).setRestitution(0).setMass(.003);
-    addCollider(tooth);
-   }
+   const a=i*pitch,profile=[];
+   const point=(rad,side)=>[rad*Math.cos(a)-side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.sin(a),rad*Math.sin(a)+side*rad*gearToothHalfAngle(rad,teeth,baseR,rootR)*Math.cos(a)];
+   profile.push([rootR*Math.cos(a-gearToothHalfAngle(rootR,teeth,baseR,rootR)),rootR*Math.sin(a-gearToothHalfAngle(rootR,teeth,baseR,rootR))]);
+   for(let k=1;k<=8;k++)profile.push(point(rootR+(baseR-rootR)*k/8,-1));
+   for(let k=1;k<=12;k++)profile.push(point(baseR+(outerR-baseR)*k/12,-1));
+   for(let k=11;k>=0;k--)profile.push(point(baseR+(outerR-baseR)*k/12,1));
+   for(let k=7;k>=1;k--)profile.push(point(rootR+(baseR-rootR)*k/8,1));
+   profile.push([rootR*Math.cos(a+gearToothHalfAngle(rootR,teeth,baseR,rootR)),rootR*Math.sin(a+gearToothHalfAngle(rootR,teeth,baseR,rootR))]);
+   const vertices=[];
+   for(const [x,z] of profile){vertices.push(x,-.105,z,x,.105,z)}
+   const hull=RAPIER.ColliderDesc.convexHull(new Float32Array(vertices));
+   if(hull)addCollider(hull.setFriction(.12).setRestitution(0).setMass(.002));
   }
  }else{
   const sizes={platform:[1.05,.15,.75],wheel:[.55,.22,.55],shaft:[.85,.12,.15],lever:[.85,.12,.14],piston:[.3,.55,.3],hinge:[.35,.3,.35],slider:[.6,.18,.35],crank:[.65,.14,.18],spring:[.35,.4,.35],belt:[.8,.12,.35],chain:[.8,.12,.2],pulley:[.62,.15,.62],bearing:[.48,.15,.48],motor:[.45,.55,.45],rack:[1,.12,.2]};
@@ -182,7 +182,36 @@ function updateUI(){
  document.getElementById('delete').onclick=()=>deleteSelected();
 }
 function gearRadius(item){return .06*(item.root.userData.teeth||12)}
-function snapObject(item){let p=item.root.position;if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}if(!pieceOn)return;let best=null,bestD=Infinity,bestGear=null;for(let o of objects){if(o===item)continue;let dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);if(item.type==='gear'&&o.type==='gear'){const desired=gearRadius(item)+gearRadius(o),err=Math.abs(d-desired);if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={other:o,line:Math.atan2(dz,dx)}}}else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}}if(best&&bestD<.85){p.x=best.x;p.z=best.z;if(bestGear){const other=bestGear.other,line=bestGear.line,n=item.root.userData.teeth||12,no=other.root.userData.teeth||12,pitchN=2*Math.PI/n,pitchO=2*Math.PI/no;const nearestTooth=Math.round((line+other.root.rotation.y)/pitchO)*pitchO-other.root.rotation.y;const phaseError=nearestTooth-line;item.root.rotation.y=pitchN*.5-(line+Math.PI+phaseError)}else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}}}
+function alignGearPhase(item,other,line){
+ const n=item.root.userData.teeth||12,no=other.root.userData.teeth||12,pitchN=2*Math.PI/n,pitchO=2*Math.PI/no;
+ // Put an existing gear's nearest gap on the center line, then put this
+ // gear's tooth directly opposite that gap. This avoids tooth-tip starts.
+ const gapIndex=Math.round((line+other.root.rotation.y)/pitchO-.5);
+ const gapWorld=(gapIndex+.5)*pitchO-other.root.rotation.y;
+ const targetTooth=gapWorld+Math.PI;
+ let rotation=-targetTooth;
+ rotation=((rotation%pitchN)+pitchN)%pitchN;
+ item.root.rotation.y=rotation;
+}
+function snapObject(item){
+ const p=item.root.position;
+ if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
+ if(!pieceOn)return;
+ let best=null,bestD=Infinity,bestGear=null;
+ for(const o of objects){
+  if(o===item)continue;
+  const dx=p.x-o.root.position.x,dz=p.z-o.root.position.z,d=Math.hypot(dx,dz);
+  if(item.type==='gear'&&o.type==='gear'){
+   const desired=gearRadius(item)+gearRadius(o),err=Math.abs(d-desired);
+   if(err<bestD){bestD=err;best={x:o.root.position.x+(d?dx/d:1)*desired,z:o.root.position.z+(d?dz/d:0)*desired};bestGear={other:o,line:Math.atan2(dz,dx)}}
+  }else if(d<1.35&&d<bestD){bestD=d;best={x:o.root.position.x+Math.cos(Math.atan2(dz,dx))*1.0,z:o.root.position.z+Math.sin(Math.atan2(dz,dx))*1.0};bestGear=null}
+ }
+ if(best&&bestD<.85){
+  p.x=best.x;p.z=best.z;
+  if(bestGear)alignGearPhase(item,bestGear.other,bestGear.line);
+  else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
+ }
+}
 
 function setMode(m){
  if(m==='play'&&!physicsReady){showToast('Physics engine is still loading');return}
