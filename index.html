@@ -1151,16 +1151,24 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- const versionKey='mechlab-display-version';
- let appVersion=localStorage.getItem(versionKey)||'1.0.0';
- const paintVersion=()=>{versionButton.textContent='v'+appVersion};
- paintVersion();
- versionButton.addEventListener('click',()=>{
-  const next=prompt('Enter the MECH LAB version number:',appVersion);
-  if(next===null)return;
-  const clean=next.trim().replace(/^v/i,'');
-  if(!clean||clean.length>24||!/^[0-9a-zA-Z][0-9a-zA-Z._+-]*$/.test(clean)){alert('Enter a version such as 1.2.0 or 2.0-beta.');return;}
-  appVersion=clean;localStorage.setItem(versionKey,appVersion);paintVersion();
- });
+ versionButton.textContent='v…';
+ versionButton.title='Automatically detected from the latest GitHub update';
+ const loadBuildVersion=async()=>{
+  try{
+   const response=await fetch('https://api.github.com/repos/jaxonmacintyre54-ux/MechLab/commits/main',{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});
+   if(!response.ok)throw new Error('GitHub version lookup failed');
+   const commit=await response.json();
+   const sha=String(commit.sha||'').slice(0,7);
+   const date=new Date(commit.commit.committer.date||commit.commit.author.date);
+   if(!sha||!Number.isFinite(date.getTime()))throw new Error('Invalid build metadata');
+   const version='v'+date.getUTCFullYear()+'.'+String(date.getUTCMonth()+1).padStart(2,'0')+'.'+String(date.getUTCDate()).padStart(2,'0')+'+'+sha;
+   versionButton.textContent=version;
+   versionButton.title='Latest GitHub commit: '+sha+' · '+date.toUTCString();
+  }catch(error){
+   versionButton.textContent='v1.0.0';
+   versionButton.title='Could not check GitHub for the latest version. Reload to retry.';
+  }
+ };
+ loadBuildVersion();
 }
 </script></body></html>
