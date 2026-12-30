@@ -213,10 +213,17 @@ input[type=range]{accent-color:#e58b32}
 .slice-foot{border-top:1px solid var(--line);border-bottom:0;justify-content:flex-end}
 .slice-note{font-size:11px;line-height:1.45;color:#f3bd79;margin-top:12px}
 .slice-btn{background:#263946!important;border:1px solid #526b78!important;padding:10px 14px!important}.slice-btn.primary{background:#b96d28!important;color:#fff}
+.slice-3d-wrap{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px;min-height:0;height:100%}
+.slice-progress{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#111b23;border:1px solid var(--line);border-radius:6px;padding:6px 3px;font-size:9px;color:#cbd8df;text-align:center}
+#sliceProgressRange{writing-mode:vertical-lr;direction:rtl;appearance:slider-vertical;width:24px;height:100%;min-height:130px;accent-color:#42d9ed;padding:0;touch-action:pan-y}
+.slice-progress-scale{display:flex;flex-direction:column;justify-content:space-between;gap:5px;font-size:8px;color:var(--muted)}
+.slice-play-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.slice-play-controls label{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.slice-play-controls select{background:#0d151c;color:var(--text);border:1px solid #405461;padding:7px}
 .slice-viewports{height:clamp(320px,52vh,560px);min-height:320px}
 .slice-view{min-height:0}
 #sliceCanvas,#slice3DCanvas{height:100%;min-height:0}
-@media(max-width:760px){#slicerModal{grid-template-rows:auto minmax(0,1fr) auto}.slice-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,auto) minmax(0,1fr);overflow:auto}.slice-settings{max-height:190px;padding:9px}.slice-preview{min-height:0;padding:7px}.slice-viewports{height:410px;min-height:410px;grid-template-columns:minmax(0,1fr);grid-template-rows:200px 200px;overflow:visible}.slice-view{min-height:190px}#sliceCanvas,#slice3DCanvas{height:170px;min-height:170px}.slice-head,.slice-foot{padding:8px}.slice-settings input,.slice-settings select{padding:7px;font-size:12px}}
+@media(max-width:760px){#slicerModal{grid-template-rows:auto minmax(0,1fr) auto}.slice-body{grid-template-columns:1fr;grid-template-rows:minmax(120px,auto) minmax(0,1fr);overflow:auto}.slice-settings{max-height:190px;padding:9px}.slice-preview{min-height:0;padding:7px}.slice-viewports{height:410px;min-height:410px;grid-template-columns:minmax(0,1fr);grid-template-rows:200px 200px;overflow:visible}.slice-view{min-height:190px}.slice-3d-wrap{height:170px;min-height:170px}#sliceCanvas,#slice3DCanvas{height:170px;min-height:170px}.slice-head,.slice-foot{padding:8px}.slice-settings input,.slice-settings select{padding:7px;font-size:12px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
@@ -254,7 +261,7 @@ input[type=range]{accent-color:#e58b32}
    <button id="sliceRun" class="slice-btn primary" style="width:100%;margin-top:16px">SLICE MODEL</button>
    <div class="slice-note">BETA LIMITS: one contour shell, line infill, no generated supports, bridges or retraction tuning. Check dimensions and every layer before printing. Adventurer 5M output is not yet a validated manufacturer profile.</div>
   </div>
-  <div class="slice-preview"><div class="slice-viewports"><div class="slice-view"><div class="slice-view-title">3D MODEL</div><canvas id="slice3DCanvas"></canvas></div><div class="slice-view"><div class="slice-view-title">SELECTED LAYER · TOP VIEW</div><canvas id="sliceCanvas"></canvas></div></div><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
+  <div class="slice-preview"><div class="slice-viewports"><div class="slice-view"><div class="slice-view-title">3D PRINT PREVIEW · TOOLPATH ORDER</div><div class="slice-3d-wrap"><canvas id="slice3DCanvas"></canvas><div class="slice-progress"><div id="sliceProgressText">0% · Layer —</div><input id="sliceProgressRange" type="range" min="0" max="1000" value="0" disabled aria-label="Print progress"><div class="slice-progress-scale"><span>START</span><span>FINISH</span></div></div></div><div class="slice-play-controls"><button id="slicePlayBtn" class="slice-btn" disabled>▶ PLAY PRINT</button><button id="sliceResetBtn" class="slice-btn" disabled>↺ RESET</button><label>Playback <select id="slicePlaySpeed"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option><option value="30">30×</option></select></label></div></div><div class="slice-view"><div class="slice-view-title">SELECTED LAYER · TOP VIEW</div><canvas id="sliceCanvas"></canvas></div></div><div class="slice-stats"><span id="sliceLayerStat">No layers</span><span id="sliceTimeStat">Estimated time —</span><span id="sliceFilamentStat">Filament —</span><span id="sliceSizeStat">Model —</span></div><div><input id="sliceLayerRange" type="range" min="0" max="0" value="0" style="width:100%" disabled><div id="sliceLayerLabel" style="font-size:11px;color:var(--muted)">Run Slice Model to generate toolpaths.</div></div></div>
  </div>
  <div class="slice-foot"><button id="sliceDownload" class="slice-btn primary" disabled>DOWNLOAD G-CODE</button><button id="sliceShowText" class="slice-btn" disabled>OPEN / COPY TEXT</button><a id="sliceDownloadLink" href="#" download="mechlab-sliced.gcode" style="display:none;color:#7ed9e8;font-size:12px;padding:8px">Tap here to save the G-code file</a></div><div id="sliceTextPanel" style="display:none;padding:10px;background:#101820"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button id="sliceSelectText" class="slice-btn">SELECT ALL G-CODE</button><button id="sliceHideText" class="slice-btn">CLOSE TEXT</button></div><textarea id="sliceGcodeText" readonly spellcheck="false" style="width:100%;height:220px;box-sizing:border-box;background:#080d12;color:#d8e5ed;border:1px solid #344452;padding:10px;font:11px monospace;white-space:pre;overflow:auto"></textarea><div class="slice-note">If file downloads are blocked here, select all and copy this text into a .gcode file using a text editor.</div></div>
 </div><script type="module">
@@ -761,7 +768,39 @@ async function sliceMeshToLayers(onProgress=()=>{}){
  return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH,pattern,supportMode};
 }
 function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.lineWidth=p.kind==='wall'?2.2:p.kind==='support'?1.7:2.0;ctx.strokeStyle=p.kind==='wall'?'#ffad55':p.kind==='support'?'#c58cff':'#38e8ff';ctx.stroke()}const infillCount=L.paths.filter(p=>p.kind==='infill').length,supportCount=L.paths.filter(p=>p.kind==='support').length;document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm · '+infillCount+' infill paths · '+supportCount+' support paths';}
-let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null;
+let slice3DRenderer=null,slice3DScene=null,slice3DCamera=null,slice3DModel=null,slice3DToolpath=null,slice3DOrbit={drag:false,x:0,y:0,theta:.72,phi:1.0,dist:1},slicePrintSegments=[],slicePrintCursor=0,slicePrintTimer=null,slicePrintLast=0;
+function setSlicePrintProgress(value){
+ slicePrintCursor=Math.max(0,Math.min(slicePrintSegments.length,Math.round(value)));
+ if(slice3DToolpath)slice3DToolpath.geometry.setDrawRange(0,slicePrintCursor*2);
+ const current=slicePrintSegments[Math.max(0,slicePrintCursor-1)],total=slicePrintSegments.length,pct=total?Math.round(slicePrintCursor/total*100):0;
+ const range=document.getElementById('sliceProgressRange');if(range)range.value=total?Math.round(slicePrintCursor/total*1000):0;
+ const layer=current?current.layer+1:0,layerTotal=slicedResult?.layers.length||0;
+ let doneInLayer=0,totalInLayer=0;if(current&&slicedResult){for(let i=0;i<total;i++)if(slicePrintSegments[i].layer===current.layer){totalInLayer++;if(i<slicePrintCursor)doneInLayer++}}
+ const layerPct=totalInLayer?Math.round(doneInLayer/totalInLayer*100):0;
+ const label=document.getElementById('sliceProgressText');if(label)label.textContent=pct+'% · L'+layer+'/'+layerTotal+' · '+layerPct+'% layer';
+ if(slice3DRenderer&&slice3DScene)slice3DRenderer.render(slice3DScene,slice3DCamera);
+}
+function stopSlicePrint(){if(slicePrintTimer){clearInterval(slicePrintTimer);slicePrintTimer=null}const b=document.getElementById('slicePlayBtn');if(b)b.textContent='▶ PLAY PRINT'}
+function toggleSlicePrint(){
+ if(!slicePrintSegments.length)return;
+ if(slicePrintTimer){stopSlicePrint();return}
+ if(slicePrintCursor>=slicePrintSegments.length)setSlicePrintProgress(0);
+ const speed=+document.getElementById('slicePlaySpeed').value;
+ document.getElementById('slicePlayBtn').textContent='Ⅱ PAUSE';
+ slicePrintLast=Date.now();
+ slicePrintTimer=setInterval(()=>{const now=Date.now(),dt=Math.max(1,now-slicePrintLast);slicePrintLast=now;setSlicePrintProgress(slicePrintCursor+Math.max(1,Math.round(dt*speed*.045)));if(slicePrintCursor>=slicePrintSegments.length){stopSlicePrint();document.getElementById('slicePlayBtn').textContent='✓ PRINT PREVIEW COMPLETE'}},40);
+}
+function buildSlicePrintPath(){
+ slicePrintSegments=[];if(!slicedResult)return;
+ slicedResult.layers.forEach((layer,li)=>layer.paths.forEach(path=>{if(path.pts.length<2)return;const n=path.pts.length,limit=n+(path.kind==='wall'?1:0);for(let i=1;i<limit;i++){const a=path.pts[i-1],b=path.pts[i%n];slicePrintSegments.push({layer:li,kind:path.kind,a,b,y:layer.y-slicedResult.layers[0].y})}}));
+ const positions=new Float32Array(slicePrintSegments.length*6),colors=new Float32Array(slicePrintSegments.length*6);
+ const palette={wall:new THREE.Color('#ffad55'),infill:new THREE.Color('#38e8ff'),support:new THREE.Color('#c58cff')};
+ slicePrintSegments.forEach((seg,i)=>{const pts=[seg.a,seg.b],col=palette[seg.kind]||palette.infill;pts.forEach((p,j)=>{const k=i*6+j*3;positions[k]=p.x-slicedResult.centerX;positions[k+1]=seg.y;positions[k+2]=p.z-slicedResult.centerZ;colors[k]=col.r;colors[k+1]=col.g;colors[k+2]=col.b})});
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));geo.setDrawRange(0,0);
+ const mat=new THREE.LineBasicMaterial({vertexColors:true});slice3DToolpath=new THREE.LineSegments(geo,mat);slice3DScene.add(slice3DToolpath);
+ const range=document.getElementById('sliceProgressRange');range.disabled=!slicePrintSegments.length;document.getElementById('slicePlayBtn').disabled=!slicePrintSegments.length;document.getElementById('sliceResetBtn').disabled=!slicePrintSegments.length;
+ setSlicePrintProgress(0);
+}
 function drawSlice3DPreview(){
  const canvas=document.getElementById('slice3DCanvas');if(!canvas)return;
  const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
@@ -775,18 +814,26 @@ function drawSlice3DPreview(){
    slice3DScene.add(new THREE.HemisphereLight(0xddeeff,0x26313b,2));
    const key=new THREE.DirectionalLight(0xffffff,2.2);key.position.set(4,7,5);slice3DScene.add(key);
    const fill=new THREE.DirectionalLight(0x65bddd,0.8);fill.position.set(-5,2,-4);slice3DScene.add(fill);
+   const grid=new THREE.GridHelper(240,24,0x38505c,0x1c2a34);grid.position.y=-.08;slice3DScene.add(grid);
+   canvas.addEventListener('pointerdown',e=>{slice3DOrbit.drag=true;slice3DOrbit.x=e.clientX;slice3DOrbit.y=e.clientY;canvas.setPointerCapture(e.pointerId)});
+   canvas.addEventListener('pointermove',e=>{if(!slice3DOrbit.drag)return;const dx=e.clientX-slice3DOrbit.x,dy=e.clientY-slice3DOrbit.y;slice3DOrbit.x=e.clientX;slice3DOrbit.y=e.clientY;slice3DOrbit.theta-=dx*.008;slice3DOrbit.phi=Math.max(.18,Math.min(1.48,slice3DOrbit.phi+dy*.008));updateSlice3DCamera()});
+   canvas.addEventListener('pointerup',()=>slice3DOrbit.drag=false);canvas.addEventListener('pointercancel',()=>slice3DOrbit.drag=false);
+   canvas.addEventListener('wheel',e=>{e.preventDefault();slice3DOrbit.dist=Math.max(.65,Math.min(4,slice3DOrbit.dist+e.deltaY*.001));updateSlice3DCamera()},{passive:false});
   }
   if(!slice3DModel){
-   slice3DModel=group.clone(true);slice3DModel.updateMatrixWorld(true);
-   const bounds=new THREE.Box3().setFromObject(slice3DModel);if(bounds.isEmpty())throw new Error('There is no visible 3D geometry to preview.');const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
-   slice3DModel.position.sub(center);slice3DScene.add(slice3DModel);
-   const maxDim=Math.max(size.x,size.y,size.z,1),dist=maxDim*2.5;
-   slice3DCamera.position.set(dist*1.25,dist*0.9,dist*1.35);slice3DCamera.lookAt(0,0,0);
-   slice3DCamera.near=Math.max(0.01,maxDim/1000);slice3DCamera.far=maxDim*30;slice3DCamera.updateProjectionMatrix();
+   group.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(group),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),scale=+document.getElementById('sliceScale').value;
+   slice3DModel=group.clone(true);slice3DModel.scale.setScalar(scale);slice3DModel.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+   slice3DModel.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.10;o.material.wireframe=true;o.material.depthWrite=false}});
+   slice3DScene.add(slice3DModel);
+   const maxDim=Math.max(size.x,size.y,size.z,1)*scale;slice3DOrbit.dist=maxDim*2.8;
+   slice3DOrbit.targetY=(size.y*scale)/2;
   }
-  slice3DRenderer.setSize(w,h,false);slice3DCamera.aspect=w/h;slice3DCamera.updateProjectionMatrix();slice3DRenderer.render(slice3DScene,slice3DCamera);
+  slice3DRenderer.setSize(w,h,false);slice3DCamera.aspect=w/h;slice3DCamera.updateProjectionMatrix();updateSlice3DCamera();
+  if(slicedResult&&!slice3DToolpath)buildSlicePrintPath();
+  slice3DRenderer.render(slice3DScene,slice3DCamera);
  }catch(err){console.error('3D slicer preview failed',err);const ctx=canvas.getContext('2d');ctx.fillStyle='#0b1117';ctx.fillRect(0,0,w,h);ctx.fillStyle='#f3bd79';ctx.fillText('3D preview unavailable',12,24);}
 }
+function updateSlice3DCamera(){if(!slice3DCamera)return;const d=slice3DOrbit.dist,targetY=slice3DOrbit.targetY||0,phi=slice3DOrbit.phi,theta=slice3DOrbit.theta;slice3DCamera.position.set(Math.sin(phi)*Math.sin(theta)*d,targetY+Math.cos(phi)*d,Math.sin(phi)*Math.cos(theta)*d);slice3DCamera.lookAt(0,targetY,0);if(slice3DRenderer)slice3DRenderer.render(slice3DScene,slice3DCamera)}
 function openSlicer(){const panel=document.getElementById('slicerModal');if(!panel){console.error('Slicer panel missing');return}panel.classList.add('open');panel.style.display='grid';panel.setAttribute('aria-hidden','false');requestAnimationFrame(()=>{requestAnimationFrame(()=>{drawSlice3DPreview();if(slicedResult)drawSlicePreview()})});}
 
 function exportModel(format){
@@ -817,8 +864,12 @@ function exportModel(format){
 document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
 document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
 document.getElementById('sliceAutoFit').onclick=()=>{try{autoFitSliceScale()}catch(err){showToast(err.message)}};
-document.getElementById('sliceRun').onclick=async()=>{const btn=document.getElementById('sliceRun');btn.disabled=true;btn.textContent='SLICING · 0%';try{slicedResult=await sliceMeshToLayers(p=>{btn.textContent='SLICING · '+p+'%';document.getElementById('sliceLayerLabel').textContent='Generating layers and toolpaths · '+p+'%'});const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceShowText').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlice3DPreview();drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}finally{btn.disabled=false;btn.textContent='SLICE MODEL'}};
+document.getElementById('sliceRun').onclick=async()=>{const btn=document.getElementById('sliceRun');btn.disabled=true;btn.textContent='SLICING · 0%';try{slicedResult=await sliceMeshToLayers(p=>{btn.textContent='SLICING · '+p+'%';document.getElementById('sliceLayerLabel').textContent='Generating layers and toolpaths · '+p+'%'});const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceShowText').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers · '+document.getElementById('sliceScale').value+' mm/unit';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';if(slice3DToolpath){slice3DScene.remove(slice3DToolpath);slice3DToolpath.geometry.dispose();slice3DToolpath.material.dispose();slice3DToolpath=null}stopSlicePrint();drawSlice3DPreview();buildSlicePrintPath();drawSlicePreview();showToast('Toolpaths ready · play the 3D print preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}finally{btn.disabled=false;btn.textContent='SLICE MODEL'}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
+document.getElementById('sliceProgressRange').oninput=e=>{stopSlicePrint();setSlicePrintProgress(slicePrintSegments.length*(+e.target.value/1000))};
+document.getElementById('slicePlayBtn').onclick=toggleSlicePrint;
+document.getElementById('sliceResetBtn').onclick=()=>{stopSlicePrint();setSlicePrintProgress(0)};
+
 let sliceDownloadUrl=null;
 function showGcodeText(){
  if(!slicedResult?.gcode)return;
