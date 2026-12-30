@@ -246,7 +246,7 @@ input[type=range]{accent-color:#e58b32}
    <label>Model scale (scene units → mm)</label><div class="slice-scale-row"><input id="sliceScale" type="number" min="1" max="100" step="1" value="100"><button type="button" id="sliceAutoFit" class="slice-btn">AUTO-FIT BED</button></div><div class="slice-note">Auto-fit scales the model to use up to 180 mm of the printer bed. Adjust the scale manually for a specific real-world size.</div><label>Layer height (mm)</label><input id="sliceLayer" type="number" min="0.08" max="0.32" step="0.02" value="0.20">
    <label>Nozzle diameter (mm)</label><input id="sliceNozzle" type="number" min="0.2" max="1.2" step="0.05" value="0.4">
    <label>Infill (%)</label><input id="sliceInfill" type="number" min="0" max="100" step="5" value="15">
-   <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style</option><option value="gyroid">Gyroid-style</option></select>
+   <label>Infill pattern</label><select id="sliceInfillPattern"><option value="lines">Lines · fast</option><option value="grid">Grid</option><option value="triangles">Triangles</option><option value="honeycomb">Honeycomb-style · approximate</option><option value="gyroid">Gyroid-style · approximate</option></select>
    <label>Support generation</label><select id="sliceSupport"><option value="none">None</option><option value="tree">Tree-style branches</option><option value="block">Block / grid supports</option></select>
    <label>Support overhang threshold</label><select id="sliceOverhang"><option value="45">45° · standard</option><option value="50">50° · less support</option><option value="60">60° · minimal support</option></select>
    <label>Print speed (mm/s)</label><input id="sliceSpeed" type="number" min="10" max="150" step="5" value="45">
@@ -710,10 +710,12 @@ async function sliceMeshToLayers(onProgress=()=>{}){
  const width=maxX-minX,depth=maxZ-minZ,centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
  if(width>219||depth>219||maxY-minY>219)throw Error('Model exceeds the 220 mm build volume. Scale or reposition it first.');
  const layers=[],tol=.025,pointIn=(p,poly)=>{let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a.z>p.z)!==(b.z>p.z))&&(p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z+1e-12)+a.x))inside=!inside}return inside};
+ const triBuckets=Array.from({length:count},()=>[]);
+ for(const tri of tris){const first=Math.max(0,Math.floor((tri.low-minY)/layerH)-1),last=Math.min(count-1,Math.floor((tri.high-minY)/layerH)+1);for(let li=first;li<=last;li++)triBuckets[li].push(tri)}
  let previousPolys=[];
  for(let li=0;li<count;li++){
   const y=minY+(li+.5)*layerH,segments=[];
-  for(const tri of tris){if(y<tri.low-1e-6||y>tri.high+1e-6)continue;const t=tri.v,hits=[];for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3],da=a.y-y,db=b.y-y;if((da<0&&db>=0)||(db<0&&da>=0)){const u=(y-a.y)/(b.y-a.y);hits.push({x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u})}}if(hits.length===2&&Math.hypot(hits[0].x-hits[1].x,hits[0].z-hits[1].z)>1e-5)segments.push(hits)}
+  for(const tri of triBuckets[li]){if(y<tri.low-1e-6||y>tri.high+1e-6)continue;const t=tri.v,hits=[];for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3],da=a.y-y,db=b.y-y;if((da<0&&db>=0)||(db<0&&da>=0)){const u=(y-a.y)/(b.y-a.y);hits.push({x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u})}}if(hits.length===2&&Math.hypot(hits[0].x-hits[1].x,hits[0].z-hits[1].z)>1e-5)segments.push(hits)}
   const key=p=>Math.round(p.x/tol)+','+Math.round(p.z/tol),ends=new Map();segments.forEach((seg,i)=>seg.forEach((p,e)=>{const k=key(p);if(!ends.has(k))ends.set(k,[]);ends.get(k).push([i,e])}));
   const used=new Set(),polys=[];
   for(let si=0;si<segments.length;si++){if(used.has(si))continue;used.add(si);let line=[segments[si][0],segments[si][1]],cur=segments[si][1],guard=0;while(guard++<segments.length+5){const opts=ends.get(key(cur))||[];const next=opts.find(([id])=>!used.has(id));if(!next)break;const [id,e]=next;used.add(id);const p=segments[id][1-e];line.push(p);cur=p;if(key(cur)===key(line[0]))break}if(line.length>=4&&key(line[0])===key(line[line.length-1])){line.pop();polys.push(line)}}
@@ -736,8 +738,9 @@ async function sliceMeshToLayers(onProgress=()=>{}){
   }
   // Supports are projected down from contour points that are not carried by the preceding layer.
   if(supportMode!=='none'&&li>0&&polys.length){
-   const supportPts=[];
-   for(const poly of polys){const stride=Math.max(2,Math.floor(poly.length/18));for(let k=0;k<poly.length;k+=stride){const p=poly[k];if(!previousPolys.some(q=>pointIn(p,q)))supportPts.push(p)}}
+   const supportPts=[],reach=layerH/Math.tan(overhang*Math.PI/180),edgeTol=Math.max(nozzle*.55,reach);
+   const carried=(p,poly)=>{if(pointIn(p,poly))return true;for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz+1e-12))),ex=a.x+t*dx,ez=a.z+t*dz;if(Math.hypot(p.x-ex,p.z-ez)<=edgeTol)return true}return false};
+   for(const poly of polys){const stride=Math.max(2,Math.floor(poly.length/18));for(let k=0;k<poly.length;k+=stride){const p=poly[k];if(!previousPolys.some(q=>carried(p,q)))supportPts.push(p)}}
    const uniq=new Map();for(const p of supportPts)uniq.set(Math.round(p.x/Math.max(nozzle*3,1))+','+Math.round(p.z/Math.max(nozzle*3,1)),p);
    for(const p of uniq.values()){
     const radius=supportMode==='tree'?nozzle*(1.1+li/count*.7):nozzle*1.7;
@@ -800,7 +803,7 @@ function exportModel(format){
   return;
  }
  const safeName='mechlab-model';
- const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=safeName+'.'+ext;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);showToast(ext.toUpperCase()+' export prepared · check browser downloads')};
+ const finish=(data,mime,ext)=>{const blob=data instanceof Blob?data:new Blob([data],{type:mime}),filename=safeName+'.'+ext,url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);let fallback=document.getElementById('modelExportFallback');if(!fallback){fallback=document.createElement('a');fallback.id='modelExportFallback';fallback.style.cssText='position:fixed;z-index:100000;bottom:14px;left:50%;transform:translateX(-50%);background:#243744;color:#fff;border:1px solid #6c9bad;border-radius:8px;padding:12px 16px;font:600 13px system-ui;text-decoration:none;box-shadow:0 4px 24px #0008';document.body.appendChild(fallback)}fallback.href=url;fallback.download=filename;fallback.textContent='TAP TO SAVE '+ext.toUpperCase();fallback.style.display='block';showToast(ext.toUpperCase()+' ready · tap the save link if download is blocked')};
  try{
   if(format==='stl'){const data=new STLExporter().parse(root,{binary:true});finish(data,'model/stl','stl')}
   else if(format==='obj'){const data=new OBJExporter().parse(root);finish(data,'text/plain','obj')}
@@ -843,7 +846,7 @@ document.getElementById('sliceDownload').onclick=async()=>{
   const link=document.getElementById('sliceDownloadLink');
   if(sliceDownloadUrl)URL.revokeObjectURL(sliceDownloadUrl);
   sliceDownloadUrl=URL.createObjectURL(blob);
-  link.href=sliceDownloadUrl;link.download=filename;link.style.display='inline-block';link.textContent='Tap here to save the G-code file';
+  link.href=sliceDownloadUrl;link.download=filename;link.rel='noopener';link.style.display='inline-block';link.textContent='Tap here to save the G-code file';
   const a=document.createElement('a');a.href=sliceDownloadUrl;a.download=filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
   showToast('Download started · if blocked, tap the save link');
  }catch(err){
