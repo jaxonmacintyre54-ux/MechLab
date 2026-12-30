@@ -218,7 +218,7 @@ input[type=range]{accent-color:#e58b32}
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">G-CODE · OPEN SLICER</button></div></div>
-<button id="slicerBtn" title="Slice the current 3D model">SLICE</button><button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
+<button type="button" id="slicerBtn" title="Open the built-in slicer">SLICE</button><button id="buildBtn" class="active">BUILD</button><button id="playBtn" class="primary">▶ PLAY</button><button id="resetBtn">↺ RESET</button>
 </div><input id="projectFile" type="file" accept=".json,application/json" hidden></header>
 <div class="layout">
 <aside><div class="section">PARTS LIBRARY · <span id="libraryCount">20</span></div><input id="partSearch" class="part-search" placeholder="Search components…" autocomplete="off"><div id="partCategories" class="category-row"></div><div id="parts"></div><div class="tip">Drag a component into the 3D workshop, or tap it to add it. Select a part to move, rotate or remove it.</div></aside>
@@ -707,7 +707,7 @@ function sliceMeshToLayers(){
  return {layers,gcode,width,depth,height:maxY-minY,centerX,centerZ,totalLen,filamentLen,timeMin,layerH};
 }
 function drawSlicePreview(){const c=document.getElementById('sliceCanvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);ctx.scale(dpr,dpr);ctx.fillStyle='#0b1117';ctx.fillRect(0,0,r.width,r.height);if(!slicedResult)return;const li=+document.getElementById('sliceLayerRange').value,L=slicedResult.layers[li],pad=24,scale=Math.min((r.width-pad*2)/Math.max(slicedResult.width,1),(r.height-pad*2)/Math.max(slicedResult.depth,1)),cx=r.width/2,cy=r.height/2;ctx.lineWidth=1.5;for(const p of L.paths){ctx.beginPath();p.pts.forEach((v,i)=>{const x=cx+(v.x-slicedResult.centerX)*scale;const y=cy-(v.z-slicedResult.centerZ)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(p.kind==='wall')ctx.closePath();ctx.strokeStyle=p.kind==='wall'?'#ffad55':'#42d9e6';ctx.stroke()}document.getElementById('sliceLayerLabel').textContent='Layer '+(li+1)+' / '+slicedResult.layers.length+' · Z '+L.y.toFixed(2)+' mm';}
-function openSlicer(){document.getElementById('slicerModal').classList.add('open');document.getElementById('slicerModal').setAttribute('aria-hidden','false');}
+function openSlicer(){const panel=document.getElementById('slicerModal');if(!panel){console.error('Slicer panel missing');return}panel.classList.add('open');panel.style.display='grid';panel.setAttribute('aria-hidden','false');}
 
 function exportModel(format){
  if(!objects.length){showToast('Add parts before exporting');return}
@@ -732,8 +732,8 @@ function exportModel(format){
  }catch(err){console.error('Model export failed',err);showToast('Export failed · check console')}
 }
 
-document.getElementById('slicerBtn').onclick=openSlicer;
-document.getElementById('sliceClose').onclick=()=>{document.getElementById('slicerModal').classList.remove('open');document.getElementById('slicerModal').setAttribute('aria-hidden','true')};
+document.getElementById('slicerBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSlicer()});
+document.getElementById('sliceClose').onclick=()=>{const panel=document.getElementById('slicerModal');panel.classList.remove('open');panel.style.display='none';panel.setAttribute('aria-hidden','true')};
 document.getElementById('sliceRun').onclick=()=>{try{slicedResult=sliceMeshToLayers();const range=document.getElementById('sliceLayerRange');range.max=slicedResult.layers.length-1;range.value=0;range.disabled=false;document.getElementById('sliceDownload').disabled=false;document.getElementById('sliceLayerStat').textContent=slicedResult.layers.length+' layers';document.getElementById('sliceTimeStat').textContent='~'+Math.ceil(slicedResult.timeMin)+' min';document.getElementById('sliceFilamentStat').textContent=(slicedResult.filamentLen/1000).toFixed(2)+' m filament';document.getElementById('sliceSizeStat').textContent=slicedResult.width.toFixed(1)+' × '+slicedResult.depth.toFixed(1)+' × '+slicedResult.height.toFixed(1)+' mm';drawSlicePreview();showToast('Slicing complete · inspect preview')}catch(err){console.error(err);showToast('Slicing failed: '+err.message)}};
 document.getElementById('sliceLayerRange').oninput=drawSlicePreview;
 document.getElementById('sliceDownload').onclick=()=>{if(!slicedResult)return;const blob=new Blob([slicedResult.gcode],{type:'text/plain'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='mechlab-sliced.gcode';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);showToast('Experimental G-code exported')};
