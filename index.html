@@ -426,7 +426,9 @@ function createPhysicsBody(item){
   }else if(['slider','piston','spring','camFollower','linearActuator','gasSpring','shockAbsorber','damper'].includes(type)){
    const anchor=physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x,p.y+.12,p.z));
    const axis=type==='slider'?{x:1,y:0,z:0}:{x:0,y:1,z:0};
-   physicsWorld.createImpulseJoint(RAPIER.JointData.prismatic({x:0,y:0,z:0},{x:0,y:0,z:0},axis),anchor,body,true);
+   const prism=RAPIER.JointData.prismatic({x:0,y:0,z:0},{x:0,y:0,z:0},axis);
+   prism.limitsEnabled=true;prism.limits=type==='slider'?[-1.2,1.2]:[-.62,.62];
+   physicsWorld.createImpulseJoint(prism,anchor,body,true);
    item.anchor=anchor;
   }
  }
@@ -569,7 +571,7 @@ function snapObject(item){
  }
  if(best&&bestD<(bestGear?.kind==='internal'?2:.85)){
   p.x=best.x;p.z=best.z;
-  if(bestGear){if(bestGear.kind==='external')alignGearPhase(item,bestGear.other,bestGear.line);else if(item.type==='internalGear')alignInternalGearPhase(bestGear.other,item,bestGear.line+Math.PI);else alignInternalGearPhase(item,bestGear.other,bestGear.line)}
+  if(bestGear){if(bestGear.kind==='external')alignGearPhase(item,bestGear.other,bestGear.line);else if(item.type==='internalGear')alignInternalGearPhase(bestGear.other,item,bestGear.line+Math.PI);else alignInternalGearPhase(item,bestGear.other,bestGear.line);if(bestGear.kind==='internal')syncPhysicsFromScene(bestGear.other)}
   else if(gridOn){p.x=Math.round(p.x/spacing)*spacing;p.z=Math.round(p.z/spacing)*spacing}
  }
 }
