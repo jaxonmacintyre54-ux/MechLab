@@ -904,9 +904,10 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     }
     for(const truss of trusses){
      const ordered=truss.items.slice().sort((a,b)=>a.top-b.top);
-     // Pick a clear support root among the contact locations. This keeps
-     // the main mast outside the model and gives every arm a real load path.
-     let anchor=null,anchorBase=-1,bestScore=Infinity;
+     // Seed several substantial trunks around a wide contact group. Farthest-
+     // point selection deliberately spreads roots toward different reachable
+     // sides instead of forcing every overhang into one central trunk.
+     const candidates=[];
      for(const candidate of ordered){
       const base=baseFor({x:candidate.x,z:candidate.z});
       if(base===null||candidate.top<=base+1)continue;
@@ -914,49 +915,84 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       for(let li=base+1;li<candidate.top;li++){
        if(regionContains({x:candidate.x,z:candidate.z},solidPolys[li])){clear=false;break;}
       }
-      if(!clear)continue;
-      const score=base*1000+Math.hypot(candidate.x-truss.x,candidate.z-truss.z);
-      if(score<bestScore){bestScore=score;anchor=candidate;anchorBase=base;}
+      if(clear)candidates.push({target:candidate,base});
      }
-     if(!anchor){for(const t of ordered)addColumn(t);continue;}
-     const arms=[];
+     if(!candidates.length){for(const t of ordered)addColumn(t);continue;}
+     const anchors=[candidates[0]];
+     const maxTrunks=Math.min(5,Math.max(2,Math.ceil(Math.sqrt(candidates.length/2))));
+     const trunkSpacing=Math.max(25,trussRadius*.58);
+     while(anchors.length<maxTrunks){
+      let choice=null,choiceDistance=trunkSpacing;
+      for(const c of candidates){
+       if(anchors.some(a=>a.target===c.target))continue;
+       const nearest=Math.min(...anchors.map(a=>Math.hypot(c.target.x-a.target.x,c.target.z-a.target.z)));
+       if(nearest>choiceDistance){choiceDistance=nearest;choice=c;}
+      }
+      if(!choice)break;
+      anchors.push(choice);
+     }
+     const anchorGroups=anchors.map(a=>({anchor:a,items:[]}));
      for(const t of ordered){
-      if(t===anchor)continue;
-      const d=Math.hypot(t.x-anchor.x,t.z-anchor.z),top=Math.min(layers.length-1,t.top);
-      if(d>trussRadius*1.65||top<=anchorBase+2){addColumn(t);continue;}
-      const riseNeeded=Math.ceil(d*Math.tan(overhang*Math.PI/180)/layerH);
-      const startLayer=Math.max(anchorBase+1,top-riseNeeded-1);
-      if(startLayer<=anchorBase||startLayer>=top){addColumn(t);continue;}
-      // Verify the full diagonal arm is clear before committing it.
-      let clear=true;
-      for(let li=startLayer;li<=top;li++){
-       const u=(li-startLayer)/Math.max(1,top-startLayer);
-       const p={x:anchor.x+(t.x-anchor.x)*u,z:anchor.z+(t.z-anchor.z)*u};
-       const eased=u*u*(3-2*u),r=baseRadius*.9+(topRadius-baseRadius*.9)*eased;
-       if(li<top&&regionDistance(p,solidPolys[li])<r+supportClearance){clear=false;break;}
+      if(anchors.some(a=>a.target===t))continue;
+      let best=anchorGroups[0],dist=Infinity;
+      for(const g of anchorGroups){
+       const d=Math.hypot(t.x-g.anchor.target.x,t.z-g.anchor.target.z);
+       if(d<dist){dist=d;best=g;}
       }
-      if(clear)arms.push({target:t,startLayer,top,d});
-      else addColumn(t);
+      best.items.push(t);
      }
-     const mastTop=Math.max(anchor.top,...arms.map(a=>a.startLayer));
-     for(let li=anchorBase+1;li<=mastTop;li++){
-      if(regionContains({x:anchor.x,z:anchor.z},solidPolys[li]))break;
-      const u=(li-anchorBase)/Math.max(1,mastTop-anchorBase),e=u*u*(3-2*u);
-      layerDisks[li].push({x:anchor.x,z:anchor.z,r:baseRadius+(topRadius*.88-baseRadius)*e});
-     }
-     // Each arm grows out of the mast and flares toward its own contact patch.
-     // Nearby arms overlap deliberately and become one fused truss section.
-     for(const arm of arms){
-      const t=arm.target;
-      for(let li=arm.startLayer;li<=arm.top;li++){
-       const u=(li-arm.startLayer)/Math.max(1,arm.top-arm.startLayer);
-       const e=u*u*(3-2*u);
-       const r=baseRadius*.9+(topRadius-baseRadius*.9)*e;
-       layerDisks[li].push({x:anchor.x+(t.x-anchor.x)*u,z:anchor.z+(t.z-anchor.z)*u,r});
+     for(const group of anchorGroups){
+      const anchor=group.anchor.target,anchorBase=group.anchor.base;
+      const arms=[];
+      const pending=group.items.slice().sort((a,b)=>a.top-b.top);
+      let mastTop=anchor.top;
+      // Each new limb may grow from the main trunk OR from an earlier limb.
+      // This creates real secondary branches while keeping every connection
+      // attached to an already-supported, thick member.
+      for(const t of pending){
+       const top=Math.min(layers.length-1,t.top);
+       const d0=Math.hypot(t.x-anchor.x,t.z-anchor.z);
+       if(d0>trussRadius*2.1||top<=anchorBase+2){addColumn(t);continue;}
+       const riseNeeded=Math.ceil(d0*Math.tan(overhang*Math.PI/180)/layerH);
+       const startLayer=Math.max(anchorBase+1,top-riseNeeded-1);
+       if(startLayer<=anchorBase||startLayer>=top){addColumn(t);continue;}
+       let parent={x:anchor.x,z:anchor.z,layer:anchorBase,dist:d0};
+       for(const prior of arms){
+        if(prior.startLayer>=startLayer||prior.top<startLayer)continue;
+        const u=(startLayer-prior.startLayer)/Math.max(1,prior.top-prior.startLayer);
+        const px=prior.fromX+(prior.target.x-prior.fromX)*u;
+        const pz=prior.fromZ+(prior.target.z-prior.fromZ)*u;
+        const d=Math.hypot(t.x-px,t.z-pz);
+        if(d<parent.dist){parent={x:px,z:pz,layer:startLayer,dist:d};}
+       }
+       if(parent.dist>trussRadius*1.8){addColumn(t);continue;}
+       let clear=true;
+       for(let li=startLayer;li<=top;li++){
+        const u=(li-startLayer)/Math.max(1,top-startLayer);
+        const p={x:parent.x+(t.x-parent.x)*u,z:parent.z+(t.z-parent.z)*u};
+        const e=u*u*(3-2*u),r=baseRadius*.9+(topRadius-baseRadius*.9)*e;
+        if(li<top&&regionDistance(p,solidPolys[li])<r+supportClearance){clear=false;break;}
+       }
+       if(!clear){addColumn(t);continue;}
+       arms.push({target:t,startLayer,top,fromX:parent.x,fromZ:parent.z});
+       if(parent.layer===anchorBase)mastTop=Math.max(mastTop,startLayer);
+      }
+      for(let li=anchorBase+1;li<=mastTop;li++){
+       if(regionContains({x:anchor.x,z:anchor.z},solidPolys[li]))break;
+       const u=(li-anchorBase)/Math.max(1,mastTop-anchorBase),e=u*u*(3-2*u);
+       layerDisks[li].push({x:anchor.x,z:anchor.z,r:baseRadius+(topRadius*.92-baseRadius)*e});
+      }
+      // A broad cap on every trunk, plus tapered limbs that flare into
+      // individual overhang contact pads. Branch-to-branch overlaps fuse.
+      layerDisks[Math.min(layers.length-1,anchor.top)].push({x:anchor.x,z:anchor.z,r:topRadius});
+      for(const arm of arms){
+       for(let li=arm.startLayer;li<=arm.top;li++){
+        const u=(li-arm.startLayer)/Math.max(1,arm.top-arm.startLayer),e=u*u*(3-2*u);
+        const r=baseRadius*.9+(topRadius-baseRadius*.9)*e;
+        layerDisks[li].push({x:arm.fromX+(arm.target.x-arm.fromX)*u,z:arm.fromZ+(arm.target.z-arm.fromZ)*u,r});
+       }
       }
      }
-     // A contact that is also the anchor still receives a broad top pad.
-     layerDisks[Math.min(layers.length-1,anchor.top)].push({x:anchor.x,z:anchor.z,r:topRadius});
     }
     // Raster union fuses touching masts and arms into continuous printable
     // cross-sections rather than leaving separate sticks at every junction.
