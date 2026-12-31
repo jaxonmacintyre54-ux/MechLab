@@ -843,20 +843,20 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     layers[li].paths.push({kind:'support',pts});
    };
    if(supportMode==='tree'){
-    // Thick tapered support trunks: no twig/branch network.
-    // Nearby overhang contacts are clustered into a few broad columns.
+    // Branched trusses: a few substantial shared trunks split into broad
+    // load-bearing arms. Arms that approach one another fuse in the layer union.
     const raw=[...supportCells.values()];
     const mergeRadius=Math.max(13,sampleStep*6,nozzle*34);
-    const groups=[],bins=new Map(),binKey=(x,z)=>Math.floor(x/mergeRadius)+','+Math.floor(z/mergeRadius);
+    const targets=[],bins=new Map(),binKey=(x,z,size)=>Math.floor(x/size)+','+Math.floor(z/size);
     for(const p of raw){
      const gx=Math.floor(p.x/mergeRadius),gz=Math.floor(p.z/mergeRadius);
      let found=null,best=mergeRadius;
      for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
       const list=bins.get((gx+ox)+','+(gz+oz));if(!list)continue;
-      for(const g of list){
-       if(Math.abs(g.top-p.top)>Math.max(24,Math.ceil(7/layerH)))continue;
-       const d=Math.hypot(g.x-p.x,g.z-p.z);
-       if(d<best){best=d;found=g;}
+      for(const t of list){
+       if(Math.abs(t.top-p.top)>Math.max(24,Math.ceil(7/layerH)))continue;
+       const d=Math.hypot(t.x-p.x,t.z-p.z);
+       if(d<best){best=d;found=t;}
       }
      }
      if(found){
@@ -864,40 +864,98 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       found.z=(found.z*found.count+p.z)/(found.count+1);
       found.top=Math.max(found.top,p.top);found.count++;
      }else{
-      const g={x:p.x,z:p.z,top:p.top,count:1};
-      groups.push(g);const k=binKey(g.x,g.z);
-      if(!bins.has(k))bins.set(k,[]);bins.get(k).push(g);
+      const t={x:p.x,z:p.z,top:p.top,count:1};targets.push(t);
+      const k=binKey(t.x,t.z,mergeRadius);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(t);
      }
     }
     const layerDisks=Array.from({length:layers.length},()=>[]);
-    const baseRadius=Math.max(2.8,nozzle*6.5);
-    const topRadius=Math.max(5.8,nozzle*13.5);
-    for(const g of groups){
-     const top=Math.min(layers.length-1,g.top);
-     if(top<1)continue;
+    const baseRadius=Math.max(2.8,nozzle*6.5),topRadius=Math.max(5.8,nozzle*13.5);
+    const baseFor=p=>{
      let base=-1;
-     if(supportPlacement!=='buildplate'){
-      for(let li=0;li<top;li++)if(regionContains({x:g.x,z:g.z},solidPolys[li]))base=li;
-      if(supportPlacement==='model'&&base<0)continue;
-     }
+     if(supportPlacement!=='buildplate')for(let li=0;li<layers.length;li++)if(regionContains(p,solidPolys[li]))base=li;
+     if(supportPlacement==='model'&&base<0)return null;
+     return base;
+    };
+    const addColumn=(t)=>{
+     const top=Math.min(layers.length-1,t.top),base=baseFor(t);
+     if(base===null||top<=base) return false;
      const start=base+1;
-     let blocked=false;
-     for(let li=start;li<top;li++){
-      if(regionContains({x:g.x,z:g.z},solidPolys[li])){blocked=true;break;}
-     }
-     if(blocked)continue;
+     for(let li=start;li<top;li++)if(regionContains({x:t.x,z:t.z},solidPolys[li]))return false;
      const rise=Math.max(1,top-start);
      for(let li=start;li<=top;li++){
-      const u=(li-start)/rise;
-      // Deliberately flare toward the overhang so the upper support is
-      // wider and stronger instead of ending in fragile little twigs.
-      const eased=u*u*(3-2*u);
-      const r=baseRadius+(topRadius-baseRadius)*eased;
-      layerDisks[li].push({x:g.x,z:g.z,r});
+      const u=(li-start)/rise,e=u*u*(3-2*u);
+      layerDisks[li].push({x:t.x,z:t.z,r:baseRadius+(topRadius-baseRadius)*e});
      }
+     return true;
+    };
+    // Build local truss groups. A single thick mast feeds a limited number
+    // of arms; distant overhangs get their own mast instead of hair-thin twigs.
+    const trussRadius=Math.max(42,Math.min(68,nozzle*155));
+    const trusses=[];
+    for(const t of targets){
+     let best=null,dist=trussRadius;
+     for(const g of trusses){const d=Math.hypot(t.x-g.x,t.z-g.z);if(d<dist){dist=d;best=g;}}
+     if(!best){best={x:t.x,z:t.z,items:[],count:0};trusses.push(best);}
+     best.items.push(t);best.count++;
+     best.x+=(t.x-best.x)/best.count;best.z+=(t.z-best.z)/best.count;
     }
-    // Raster-union overlapping tapered columns into continuous printable
-    // outlines, so close supports become one solid, shared support body.
+    for(const truss of trusses){
+     const ordered=truss.items.slice().sort((a,b)=>a.top-b.top);
+     // Pick a clear support root among the contact locations. This keeps
+     // the main mast outside the model and gives every arm a real load path.
+     let anchor=null,anchorBase=-1,bestScore=Infinity;
+     for(const candidate of ordered){
+      const base=baseFor({x:candidate.x,z:candidate.z});
+      if(base===null||candidate.top<=base+1)continue;
+      let clear=true;
+      for(let li=base+1;li<candidate.top;li++){
+       if(regionContains({x:candidate.x,z:candidate.z},solidPolys[li])){clear=false;break;}
+      }
+      if(!clear)continue;
+      const score=base*1000+Math.hypot(candidate.x-truss.x,candidate.z-truss.z);
+      if(score<bestScore){bestScore=score;anchor=candidate;anchorBase=base;}
+     }
+     if(!anchor){for(const t of ordered)addColumn(t);continue;}
+     const arms=[];
+     for(const t of ordered){
+      if(t===anchor)continue;
+      const d=Math.hypot(t.x-anchor.x,t.z-anchor.z),top=Math.min(layers.length-1,t.top);
+      if(d>trussRadius*1.65||top<=anchorBase+2){addColumn(t);continue;}
+      const riseNeeded=Math.ceil(d*Math.tan(overhang*Math.PI/180)/layerH);
+      const startLayer=Math.max(anchorBase+1,top-riseNeeded-1);
+      if(startLayer<=anchorBase||startLayer>=top){addColumn(t);continue;}
+      // Verify the full diagonal arm is clear before committing it.
+      let clear=true;
+      for(let li=startLayer;li<=top;li++){
+       const u=(li-startLayer)/Math.max(1,top-startLayer);
+       const p={x:anchor.x+(t.x-anchor.x)*u,z:anchor.z+(t.z-anchor.z)*u};
+       if(li<top&&regionContains(p,solidPolys[li])){clear=false;break;}
+      }
+      if(clear)arms.push({target:t,startLayer,top,d});
+      else addColumn(t);
+     }
+     const mastTop=Math.max(anchor.top,...arms.map(a=>a.startLayer));
+     for(let li=anchorBase+1;li<=mastTop;li++){
+      if(regionContains({x:anchor.x,z:anchor.z},solidPolys[li]))break;
+      const u=(li-anchorBase)/Math.max(1,mastTop-anchorBase),e=u*u*(3-2*u);
+      layerDisks[li].push({x:anchor.x,z:anchor.z,r:baseRadius+(topRadius*.88-baseRadius)*e});
+     }
+     // Each arm grows out of the mast and flares toward its own contact patch.
+     // Nearby arms overlap deliberately and become one fused truss section.
+     for(const arm of arms){
+      const t=arm.target;
+      for(let li=arm.startLayer;li<=arm.top;li++){
+       const u=(li-arm.startLayer)/Math.max(1,arm.top-arm.startLayer);
+       const e=u*u*(3-2*u);
+       const r=baseRadius*.9+(topRadius-baseRadius*.9)*e;
+       layerDisks[li].push({x:anchor.x+(t.x-anchor.x)*u,z:anchor.z+(t.z-anchor.z)*u,r});
+      }
+     }
+     // A contact that is also the anchor still receives a broad top pad.
+     layerDisks[Math.min(layers.length-1,anchor.top)].push({x:anchor.x,z:anchor.z,r:topRadius});
+    }
+    // Raster union fuses touching masts and arms into continuous printable
+    // cross-sections rather than leaving separate sticks at every junction.
     const cell=Math.max(.7,Math.min(1.05,nozzle*.82)),key=(x,z)=>x+','+z;
     for(let li=0;li<layerDisks.length;li++){
      const disks=layerDisks[li];if(!disks.length)continue;
