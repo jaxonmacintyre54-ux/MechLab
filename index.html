@@ -233,7 +233,7 @@ input[type=range]{accent-color:#e58b32}
 </head>
 <body><div class="app">
 <header><div><div class="logo">⚙ MECH<span>LAB</span></div><div class="sub">3D MECHANICAL WORKSHOP</div></div>
-<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.16</button>
+<button id="versionBtn" class="version-chip" type="button" title="MECH LAB release version">v1.0.17</button>
 <div class="actions">
 <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷</button>
 <button id="duplicateBtn" title="Duplicate selected">COPY</button><button id="frameBtn" title="Frame all parts">FRAME</button><button id="saveBtn" class="primary" title="Save project to this browser and download a backup">SAVE PROJECT</button><button id="loadBtn" title="Load a project file">LOAD</button><div class="export-wrap"><button id="exportBtn" title="Export 3D model files">EXPORT ▾</button><div id="exportMenu" class="export-menu"><button data-export="stl">STL · 3D PRINT</button><button data-export="glb">GLB · SCENE + MATERIALS</button><button data-export="obj">OBJ · MESH</button><button data-export="ply">PLY · MESH</button><button data-export="gcode">EXTERNAL SLICER · STL HANDOFF</button></div></div>
@@ -949,13 +949,31 @@ async function sliceMeshToLayers(onProgress=()=>{}){
       layerDisks[p.layer].push({x:p.x,z:p.z,r});
       addNetworkSample({x:p.x,z:p.z,layer:p.layer});
      }
+     // Broad terminal pad reaches the aggregated contact patch.
+     layerDisks[top].push({x:target.x,z:target.z,r:target.contactRadius||4.5});
      return points.length>0;
     };
     for(const group of groups){
      // Search for a clear trunk corridor around the contact cluster, not
      // only directly below a contact. Real tree supports often grow around
      // the outside of the model before branching inward to the overhang.
-     const ordered=group.items.slice().sort((a,b)=>a.top-b.top);
+     // Reduce raw overhang samples to a handful of canopy sectors.
+     // One tree must not emit a separate twig for every sampled contact.
+     const sectorCount=6,sectorBins=Array.from({length:sectorCount},()=>[]);
+     for(const item of group.items){
+      let angle=Math.atan2(item.z-group.cz,item.x-group.cx);
+      if(angle<0)angle+=Math.PI*2;
+      const sector=Math.min(sectorCount-1,Math.floor(angle/(Math.PI*2)*sectorCount));
+      sectorBins[sector].push(item);
+     }
+     const ordered=[];
+     for(const sector of sectorBins){
+      if(!sector.length)continue;
+      let x=0,z=0,top=0,count=0;
+      for(const item of sector){x+=item.x;z+=item.z;top=Math.max(top,item.top);count++;}
+      ordered.push({x:x/count,z:z/count,top,count,contactRadius:Math.max(3.5,Math.min(6,Math.sqrt(count)*1.15))});
+     }
+     ordered.sort((a,b)=>a.top-b.top);
      const maxTop=Math.min(layers.length-1,Math.max(...ordered.map(t=>t.top)));
      const rootCandidates=[],rootSeen=new Set();
      const pushRoot=(x,z)=>{
@@ -1263,7 +1281,7 @@ function resize(){let w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(
 
 const versionButton=document.getElementById('versionBtn');
 if(versionButton){
- versionButton.textContent='v1.0.16';
- versionButton.title='MECH LAB release v1.0.16';
+ versionButton.textContent='v1.0.17';
+ versionButton.title='MECH LAB release v1.0.17';
 }
 </script></body></html>
