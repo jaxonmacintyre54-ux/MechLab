@@ -846,7 +846,7 @@ async function sliceMeshToLayers(onProgress=()=>{}){
     // Branched trusses: a few substantial shared trunks split into broad
     // load-bearing arms. Arms that approach one another fuse in the layer union.
     const raw=[...supportCells.values()];
-    const mergeRadius=Math.max(13,sampleStep*6,nozzle*34);
+    const mergeRadius=Math.max(5,sampleStep*2,nozzle*10);
     const targets=[],bins=new Map(),binKey=(x,z,size)=>Math.floor(x/size)+','+Math.floor(z/size);
     for(const p of raw){
      const gx=Math.floor(p.x/mergeRadius),gz=Math.floor(p.z/mergeRadius);
@@ -954,18 +954,28 @@ async function sliceMeshToLayers(onProgress=()=>{}){
        const d0=Math.hypot(t.x-anchor.x,t.z-anchor.z);
        if(d0>trussRadius*2.1||top<=anchorBase+2){addColumn(t);continue;}
        const riseNeeded=Math.ceil(d0*Math.tan(overhang*Math.PI/180)/layerH);
-       const startLayer=Math.max(anchorBase+1,top-riseNeeded-1);
+       let startLayer=Math.max(anchorBase+1,top-riseNeeded-1);
        if(startLayer<=anchorBase||startLayer>=top){addColumn(t);continue;}
-       let parent={x:anchor.x,z:anchor.z,layer:anchorBase,dist:d0};
-       for(const prior of arms){
-        if(prior.startLayer>=startLayer||prior.top<startLayer)continue;
-        const u=(startLayer-prior.startLayer)/Math.max(1,prior.top-prior.startLayer);
-        const px=prior.fromX+(prior.target.x-prior.fromX)*u;
-        const pz=prior.fromZ+(prior.target.z-prior.fromZ)*u;
-        const d=Math.hypot(t.x-px,t.z-pz);
-        if(d<parent.dist){parent={x:px,z:pz,layer:startLayer,dist:d};}
+       // Search every earlier limb for a safe attachment point along its
+       // length. This lets a limb split off midway up another limb, not just
+       // originate from the central trunk.
+       let parent={x:anchor.x,z:anchor.z,layer:anchorBase,dist:d0,armIndex:-1};
+       for(let ai=0;ai<arms.length;ai++){
+        const prior=arms[ai];
+        const lo=Math.max(prior.startLayer,anchorBase+1);
+        const hi=Math.min(prior.top-1,top-1);
+        for(let li=lo;li<=hi;li+=Math.max(1,Math.floor((hi-lo)/5))){
+         const u=(li-prior.startLayer)/Math.max(1,prior.top-prior.startLayer);
+         const px=prior.fromX+(prior.target.x-prior.fromX)*u;
+         const pz=prior.fromZ+(prior.target.z-prior.fromZ)*u;
+         const d=Math.hypot(t.x-px,t.z-pz);
+         if(d<parent.dist*.92){
+          parent={x:px,z:pz,layer:li,dist:d,armIndex:ai};
+          startLayer=li;
+         }
+        }
        }
-       if(parent.dist>trussRadius*1.8){addColumn(t);continue;}
+       if(parent.dist>trussRadius*1.8||startLayer>=top){addColumn(t);continue;}
        let clear=true;
        for(let li=startLayer;li<=top;li++){
         const u=(li-startLayer)/Math.max(1,top-startLayer);
@@ -974,8 +984,8 @@ async function sliceMeshToLayers(onProgress=()=>{}){
         if(li<top&&regionDistance(p,solidPolys[li])<r+supportClearance){clear=false;break;}
        }
        if(!clear){addColumn(t);continue;}
-       arms.push({target:t,startLayer,top,fromX:parent.x,fromZ:parent.z});
-       if(parent.layer===anchorBase)mastTop=Math.max(mastTop,startLayer);
+       arms.push({target:t,startLayer,top,fromX:parent.x,fromZ:parent.z,parentArm:parent.armIndex});
+       if(parent.armIndex<0)mastTop=Math.max(mastTop,startLayer);
       }
       for(let li=anchorBase+1;li<=mastTop;li++){
        if(regionContains({x:anchor.x,z:anchor.z},solidPolys[li]))break;
